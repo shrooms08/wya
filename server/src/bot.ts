@@ -10,8 +10,13 @@ import {
   markStopped,
   pairFriend,
   secondsSince,
+  unpairFriend,
   type Session,
 } from "./sessions.js";
+
+const UNPAIRED_REPLY =
+  "I do not know who you are sharing with yet. Open the link you were sent and tap Start, " +
+  "then share your live location again.";
 
 /*
  * Bot API facts this file relies on (https://core.telegram.org/bots/api):
@@ -38,6 +43,7 @@ export function createBot(token: string): Bot {
 
   const dm = bot.chatType("private");
   dm.command("start", onStart);
+  dm.command("stop", onStop);
   dm.on("message:location", onNewLocation);
   dm.on("edited_message:location", onEditedLocation);
 
@@ -62,8 +68,20 @@ async function onStart(ctx: Context): Promise<void> {
   await ctx.reply(
     `${session.wearerName} is trying to find you. Share your LIVE location here: ` +
       "tap the attach (paperclip) icon, Location, then Share My Live Location, " +
-      "and pick a duration. You can stop anytime.",
+      "and pick a duration. You can stop anytime. Send /stop to unpair.",
   );
+}
+
+async function onStop(ctx: Context): Promise<void> {
+  const session = ctx.chat ? getSessionByFriendChat(ctx.chat.id) : undefined;
+  if (!session) {
+    await ctx.reply("You are not paired with anyone.");
+    return;
+  }
+  const { wearerName, friendName, code } = session;
+  unpairFriend(session);
+  console.log(`UNPAIR ${hhmmss()} ${friendName} from session ${code}`);
+  await ctx.reply(`You are unpaired. ${wearerName} can no longer see your location.`);
 }
 
 async function onNewLocation(ctx: Context): Promise<void> {
@@ -73,14 +91,14 @@ async function onNewLocation(ctx: Context): Promise<void> {
 
   const session = getSessionByFriendChat(msg.chat.id);
   if (!session) {
-    await ctx.reply("Please open the link you were sent first, then share your location.");
+    await ctx.reply(UNPAIRED_REPLY);
     return;
   }
   if (loc.live_period === undefined) {
     await ctx.reply("That is a one-time pin. Please choose Share My Live Location instead.");
     return;
   }
-  await applyLive(ctx, session, msg, loc);
+  await applyLive(ctx, session, msg, loc, { resumed: false });
 }
 
 async function onEditedLocation(ctx: Context): Promise<void> {
@@ -101,7 +119,11 @@ async function onEditedLocation(ctx: Context): Promise<void> {
     }
     return;
   }
-  await applyLive(ctx, session, msg, loc);
+  // Resume: an active live location we never saw start (e.g. after a server restart,
+  // since message ids are memory only). Track it right away, without re-announcing.
+  const resumed = session.liveMessageId === null;
+  if (resumed) console.log(`RESUME ${session.friendName}`);
+  await applyLive(ctx, session, msg, loc, { resumed });
 }
 
 function liveUntilMs(msg: Message, livePeriod: number): number | null {
@@ -110,7 +132,13 @@ function liveUntilMs(msg: Message, livePeriod: number): number | null {
   return (msg.date + livePeriod) * 1000;
 }
 
-async function applyLive(ctx: Context, session: Session, msg: Message, loc: Location): Promise<void> {
+async function applyLive(
+  ctx: Context,
+  session: Session,
+  msg: Message,
+  loc: Location,
+  { resumed }: { resumed: boolean },
+): Promise<void> {
   const now = Date.now();
   const wasLive = session.location !== null;
   const gap = secondsSince(session.lastUpdateAt, now);
@@ -134,7 +162,7 @@ async function applyLive(ctx: Context, session: Session, msg: Message, loc: Loca
   // An update that arrives after the period already ended counts as stop signal (b).
   if (expireIfEnded(session, now)) return;
 
-  if (!wasLive) {
+  if (!wasLive && !resumed) {
     await ctx.api.sendMessage(msg.chat.id, `Sharing with ${session.wearerName}. Stop anytime from this chat.`);
   }
 }

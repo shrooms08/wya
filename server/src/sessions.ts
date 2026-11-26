@@ -1,11 +1,12 @@
 import { randomInt } from "node:crypto";
 import { hhmmss, logStop } from "./log.js";
+import { loadPairings, savePairings, type PairingRecord } from "./pairings.js";
 
 /*
- * PRIVACY: all session and location state lives in memory only (plain Maps).
- * Nothing is written to disk or to a database, on purpose. Restarting the
- * server forgets every session and every coordinate. Keep it that way unless
- * there is a deliberate decision to change it.
+ * PRIVACY: location state (coordinates, accuracy, heading, update times) lives in
+ * memory only, on purpose. Restarting the server forgets every coordinate.
+ * Only pairings (code <-> friend chat) are persisted, via pairings.ts, so a dev
+ * restart does not unpair the friend. Never add location fields to that file.
  */
 
 /** Telegram's special live_period meaning "can be edited indefinitely" (Bot API: 0x7FFFFFFF). */
@@ -31,11 +32,13 @@ export interface Session {
   wearerName: string;
   friendChatId: number | null;
   friendName: string | null;
-  /** Message id of the friend's current live-location message. */
+  /** When the friend paired (ms). Persisted. */
+  pairedAt: number | null;
+  /** Message id of the friend's current live-location message. Memory only. */
   liveMessageId: number | null;
   location: LiveLocation | null;
   stopped: boolean;
-  /** When we last received a location update (ms). Kept after stop so the API can report it. */
+  /** When we last received a location update (ms). Memory only. */
   lastUpdateAt: number | null;
 }
 
@@ -50,6 +53,58 @@ export type Status =
 const sessionsByCode = new Map<string, Session>();
 const codeByFriendChat = new Map<number, string>();
 
+function blankSession(code: string, wearerName: string): Session {
+  return {
+    code,
+    wearerName,
+    friendChatId: null,
+    friendName: null,
+    pairedAt: null,
+    liveMessageId: null,
+    location: null,
+    stopped: false,
+    lastUpdateAt: null,
+  };
+}
+
+function clearLocation(session: Session): void {
+  session.liveMessageId = null;
+  session.location = null;
+  session.stopped = false;
+  session.lastUpdateAt = null;
+}
+
+/** Write every paired session to disk (pairing fields only). */
+function persist(): void {
+  const records: PairingRecord[] = [];
+  for (const s of sessionsByCode.values()) {
+    if (s.friendChatId === null) continue;
+    records.push({
+      code: s.code,
+      wearerName: s.wearerName,
+      friendChatId: s.friendChatId,
+      friendName: s.friendName ?? "Friend",
+      pairedAt: new Date(s.pairedAt ?? Date.now()).toISOString(),
+    });
+  }
+  savePairings(records);
+}
+
+/** Startup: rebuild paired sessions from the pairings file. Returns how many were loaded. */
+export function restorePairings(): number {
+  const records = loadPairings();
+  for (const r of records) {
+    const session = blankSession(r.code, r.wearerName);
+    session.friendChatId = r.friendChatId;
+    session.friendName = r.friendName;
+    const pairedAt = Date.parse(r.pairedAt);
+    session.pairedAt = Number.isNaN(pairedAt) ? Date.now() : pairedAt;
+    sessionsByCode.set(r.code, session);
+    codeByFriendChat.set(r.friendChatId, r.code);
+  }
+  return records.length;
+}
+
 function newCode(): string {
   for (;;) {
     let code = "";
@@ -58,20 +113,26 @@ function newCode(): string {
   }
 }
 
-/** Create a session. Returns null if the in-memory cap is reached. */
-export function createSession(wearerName: string, code?: string): Session | null {
+/** Create a new unpaired session. Returns null if the in-memory cap is reached. */
+export function createSession(wearerName: string): Session | null {
   if (sessionsByCode.size >= MAX_SESSIONS) return null;
-  const session: Session = {
-    code: code ?? newCode(),
-    wearerName,
-    friendChatId: null,
-    friendName: null,
-    liveMessageId: null,
-    location: null,
-    stopped: false,
-    lastUpdateAt: null,
-  };
+  const session = blankSession(newCode(), wearerName);
   sessionsByCode.set(session.code, session);
+  return session;
+}
+
+/** The startup dev session: reuse a persisted pairing for this code if there is one. */
+export function ensureDevSession(code: string, wearerName: string): Session {
+  const existing = sessionsByCode.get(code);
+  if (existing) {
+    if (existing.wearerName !== wearerName) {
+      existing.wearerName = wearerName;
+      persist();
+    }
+    return existing;
+  }
+  const session = blankSession(code, wearerName);
+  sessionsByCode.set(code, session);
   return session;
 }
 
@@ -88,16 +149,30 @@ export function allSessions(): IterableIterator<Session> {
   return sessionsByCode.values();
 }
 
-/** Bind a Telegram chat as the friend of a session. Re-pairing replaces the previous friend. */
-export function pairFriend(session: Session, chatId: number, friendName: string): void {
+function detachFriend(session: Session): void {
   if (session.friendChatId !== null) codeByFriendChat.delete(session.friendChatId);
+  session.friendChatId = null;
+  session.friendName = null;
+  session.pairedAt = null;
+  clearLocation(session);
+}
+
+/** Bind a Telegram chat as the friend of a session. A chat is the friend of at most one session. */
+export function pairFriend(session: Session, chatId: number, friendName: string): void {
+  const previous = getSessionByFriendChat(chatId);
+  if (previous && previous !== session) detachFriend(previous);
+  if (session.friendChatId !== chatId) detachFriend(session);
   session.friendChatId = chatId;
   session.friendName = friendName;
-  session.liveMessageId = null;
-  session.location = null;
-  session.stopped = false;
-  session.lastUpdateAt = null;
+  session.pairedAt = Date.now();
   codeByFriendChat.set(chatId, session.code);
+  persist();
+}
+
+/** Remove a pairing from memory and from the file, and clear any stored location. */
+export function unpairFriend(session: Session): void {
+  detachFriend(session);
+  persist();
 }
 
 /** Stop sharing: wipe coordinates, keep only the "stopped" status (and the last update time). */

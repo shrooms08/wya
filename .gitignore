@@ -6,3 +6,6 @@ dist/
 !.env.example
 .DS_Store
 *.log
+
+# Wya server: persisted pairings (local only, never commit)
+server/data/

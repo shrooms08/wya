@@ -2,9 +2,11 @@ import { serve } from "@hono/node-server";
 import { config } from "./config.js";
 import { createBot } from "./bot.js";
 import { createHttpApp } from "./http.js";
-import { allSessions, createSession, expireIfEnded } from "./sessions.js";
+import { allSessions, ensureDevSession, expireIfEnded, restorePairings } from "./sessions.js";
 
 process.on("unhandledRejection", (err) => console.error("ERROR unhandled rejection:", err));
+
+restorePairings(); // logs "PAIRINGS loaded N" (no chat ids)
 
 const bot = createBot(config.token);
 
@@ -25,8 +27,11 @@ if (!username) {
 }
 const friendLink = (code: string) => `https://t.me/${username}?start=${code}`;
 
-createSession(config.wearerName, config.devCode);
-console.log(`Bot @${username} ready. Dev session ${config.devCode} for ${config.wearerName}.`);
+const dev = ensureDevSession(config.devCode, config.wearerName);
+console.log(
+  `Bot @${username} ready. Dev session ${dev.code} for ${dev.wearerName} ` +
+    `(${dev.friendChatId === null ? "not paired yet" : `paired with ${dev.friendName}`}).`,
+);
 console.log(`Friend link: ${friendLink(config.devCode)}`);
 
 const app = createHttpApp({

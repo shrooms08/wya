@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Wya Telegram bot + HTTP API (in-memory only)",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --exclude \"./data/**\" --exclude ./.env src/index.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
