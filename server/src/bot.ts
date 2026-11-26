@@ -1,0 +1,140 @@
+import { Bot, type Context } from "grammy";
+import type { Location, Message } from "grammy/types";
+import { config } from "./config.js";
+import { hhmmss, logStop } from "./log.js";
+import {
+  LIVE_PERIOD_INDEFINITE,
+  expireIfEnded,
+  getSession,
+  getSessionByFriendChat,
+  markStopped,
+  pairFriend,
+  secondsSince,
+  type Session,
+} from "./sessions.js";
+
+/*
+ * Bot API facts this file relies on (https://core.telegram.org/bots/api):
+ * - Location.live_period: "Time relative to the message sending date, during which the
+ *   location can be updated; in seconds. For active live locations only."
+ * - Location.heading: "For active live locations only." horizontal_accuracy: meters, 0-1500.
+ * - live_period 0x7FFFFFFF = "live locations that can be edited indefinitely".
+ * - Live location updates arrive as edited_message updates for the same message.
+ * The docs do not describe a "user stopped sharing" event. We infer stop signal (a)
+ * from an edit whose location no longer carries live_period ("active live locations only").
+ */
+
+export function createBot(token: string): Bot {
+  const bot = new Bot(token);
+
+  if (config.debugRaw) {
+    // Dev aid only: prints raw updates (including coordinates) to the console. Never stored.
+    bot.use(async (ctx, next) => {
+      const msg = ctx.update.message ?? ctx.update.edited_message;
+      if (msg?.location) console.log(`RAW ${JSON.stringify(ctx.update)}`);
+      await next();
+    });
+  }
+
+  const dm = bot.chatType("private");
+  dm.command("start", onStart);
+  dm.on("message:location", onNewLocation);
+  dm.on("edited_message:location", onEditedLocation);
+
+  // One bad update must never crash the process.
+  bot.catch((err) => {
+    console.error(`ERROR handling update ${err.ctx.update.update_id}:`, err.error);
+  });
+
+  return bot;
+}
+
+async function onStart(ctx: Context): Promise<void> {
+  const code = String(ctx.match ?? "").trim().toUpperCase();
+  const session = code ? getSession(code) : undefined;
+  if (!session || !ctx.chat) {
+    await ctx.reply("This link is invalid or has expired. Ask for a new one.");
+    return;
+  }
+  const friendName = ctx.from?.first_name || "Friend";
+  pairFriend(session, ctx.chat.id, friendName);
+  console.log(`PAIR ${hhmmss()} ${friendName} -> session ${session.code} (${session.wearerName})`);
+  await ctx.reply(
+    `${session.wearerName} is trying to find you. Share your LIVE location here: ` +
+      "tap the attach (paperclip) icon, Location, then Share My Live Location, " +
+      "and pick a duration. You can stop anytime.",
+  );
+}
+
+async function onNewLocation(ctx: Context): Promise<void> {
+  const msg = ctx.message;
+  const loc = msg?.location;
+  if (!msg || !loc) return;
+
+  const session = getSessionByFriendChat(msg.chat.id);
+  if (!session) {
+    await ctx.reply("Please open the link you were sent first, then share your location.");
+    return;
+  }
+  if (loc.live_period === undefined) {
+    await ctx.reply("That is a one-time pin. Please choose Share My Live Location instead.");
+    return;
+  }
+  await applyLive(ctx, session, msg, loc);
+}
+
+async function onEditedLocation(ctx: Context): Promise<void> {
+  const msg = ctx.editedMessage;
+  const loc = msg?.location;
+  if (!msg || !loc) return;
+
+  const session = getSessionByFriendChat(msg.chat.id);
+  if (!session) return;
+  // Ignore edits to an older location message than the one we are tracking.
+  if (session.liveMessageId !== null && msg.message_id !== session.liveMessageId) return;
+
+  if (loc.live_period === undefined) {
+    // Stop signal (a): only meaningful if we were actually tracking a live location.
+    if (session.location) {
+      logStop("a", session.friendName ?? "?", "edited_message without live_period");
+      markStopped(session);
+    }
+    return;
+  }
+  await applyLive(ctx, session, msg, loc);
+}
+
+function liveUntilMs(msg: Message, livePeriod: number): number | null {
+  if (livePeriod === LIVE_PERIOD_INDEFINITE) return null;
+  // live_period is relative to the message sending date (msg.date, Unix seconds).
+  return (msg.date + livePeriod) * 1000;
+}
+
+async function applyLive(ctx: Context, session: Session, msg: Message, loc: Location): Promise<void> {
+  const now = Date.now();
+  const wasLive = session.location !== null;
+  const gap = secondsSince(session.lastUpdateAt, now);
+
+  session.location = {
+    lat: loc.latitude,
+    lon: loc.longitude,
+    accuracy: loc.horizontal_accuracy ?? null,
+    heading: loc.heading ?? null,
+    liveUntil: liveUntilMs(msg, loc.live_period ?? 0),
+  };
+  session.liveMessageId = msg.message_id;
+  session.stopped = false;
+  session.lastUpdateAt = now;
+
+  console.log(
+    `LOC ${hhmmss(now)} ${session.friendName} ${loc.latitude} ${loc.longitude} ` +
+      `acc=${loc.horizontal_accuracy ?? "?"} gap=${gap === null ? "-" : `${gap}s`}`,
+  );
+
+  // An update that arrives after the period already ended counts as stop signal (b).
+  if (expireIfEnded(session, now)) return;
+
+  if (!wasLive) {
+    await ctx.api.sendMessage(msg.chat.id, `Sharing with ${session.wearerName}. Stop anytime from this chat.`);
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "wya-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Wya Telegram bot + HTTP API (in-memory only)",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "grammy": "^1.48.0",
+    "hono": "^4.13.22"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
