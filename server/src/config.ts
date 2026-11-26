@@ -28,11 +28,19 @@ if (!/^[A-Z0-9]{6}$/.test(devCode)) {
   fail(`DEV_CODE must be exactly 6 uppercase letters or digits (got "${devCode}").`);
 }
 
+const staleSeconds = Number(process.env.STALE_SECONDS || 120);
+if (!Number.isFinite(staleSeconds) || staleSeconds <= 0) {
+  fail(`STALE_SECONDS must be a positive number (got "${process.env.STALE_SECONDS}").`);
+}
+
 export const config = {
   token,
   port,
   wearerName: (process.env.WEARER_NAME || "Minos").trim(),
   devCode,
-  debugRaw: (process.env.DEBUG_RAW ?? "1").trim() === "1",
+  /** "1" = log raw location updates from PAIRED chats (dev aid). Default off. */
+  debugRaw: (process.env.DEBUG_RAW ?? "0").trim() === "1",
+  /** Status becomes "stale" after this many seconds without any update. */
+  staleSeconds,
   envPath,
 };

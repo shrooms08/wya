@@ -9,6 +9,7 @@ import {
   getSessionByFriendChat,
   markStopped,
   pairFriend,
+  recordFix,
   secondsSince,
   unpairFriend,
   type Session,
@@ -18,6 +19,10 @@ const UNPAIRED_REPLY =
   "I do not know who you are sharing with yet. Open the link you were sent and tap Start, " +
   "then share your live location again.";
 
+/** Reply to an unpaired chat at most once per this window. */
+const UNPAIRED_REPLY_COOLDOWN_MS = 10 * 60 * 1000;
+const lastUnpairedReplyAt = new Map<number, number>();
+
 /*
  * Bot API facts this file relies on (https://core.telegram.org/bots/api):
  * - Location.live_period: "Time relative to the message sending date, during which the
@@ -25,18 +30,22 @@ const UNPAIRED_REPLY =
  * - Location.heading: "For active live locations only." horizontal_accuracy: meters, 0-1500.
  * - live_period 0x7FFFFFFF = "live locations that can be edited indefinitely".
  * - Live location updates arrive as edited_message updates for the same message.
- * The docs do not describe a "user stopped sharing" event. We infer stop signal (a)
- * from an edit whose location no longer carries live_period ("active live locations only").
+ * Stop signal (a): an edit whose location no longer carries live_period. The docs do not
+ * describe this explicitly; it was confirmed in real testing.
+ *
+ * PRIVACY: coordinates and raw updates from UNPAIRED chats are never logged.
  */
 
 export function createBot(token: string): Bot {
   const bot = new Bot(token);
 
   if (config.debugRaw) {
-    // Dev aid only: prints raw updates (including coordinates) to the console. Never stored.
+    // Dev aid only: prints raw updates (with coordinates) of PAIRED chats. Never stored.
     bot.use(async (ctx, next) => {
       const msg = ctx.update.message ?? ctx.update.edited_message;
-      if (msg?.location) console.log(`RAW ${JSON.stringify(ctx.update)}`);
+      if (msg?.location && getSessionByFriendChat(msg.chat.id)) {
+        console.log(`RAW ${JSON.stringify(ctx.update)}`);
+      }
       await next();
     });
   }
@@ -64,6 +73,7 @@ async function onStart(ctx: Context): Promise<void> {
   }
   const friendName = ctx.from?.first_name || "Friend";
   pairFriend(session, ctx.chat.id, friendName);
+  lastUnpairedReplyAt.delete(ctx.chat.id);
   console.log(`PAIR ${hhmmss()} ${friendName} -> session ${session.code} (${session.wearerName})`);
   await ctx.reply(
     `${session.wearerName} is trying to find you. Share your LIVE location here: ` +
@@ -84,6 +94,18 @@ async function onStop(ctx: Context): Promise<void> {
   await ctx.reply(`You are unpaired. ${wearerName} can no longer see your location.`);
 }
 
+/** Unpaired chat sent a NEW location message: hint at most once per 10 minutes. Logs nothing. */
+async function replyUnpaired(ctx: Context, chatId: number): Promise<void> {
+  const now = Date.now();
+  const last = lastUnpairedReplyAt.get(chatId);
+  if (last !== undefined && now - last < UNPAIRED_REPLY_COOLDOWN_MS) return;
+  for (const [id, at] of lastUnpairedReplyAt) {
+    if (now - at >= UNPAIRED_REPLY_COOLDOWN_MS) lastUnpairedReplyAt.delete(id);
+  }
+  lastUnpairedReplyAt.set(chatId, now);
+  await ctx.reply(UNPAIRED_REPLY);
+}
+
 async function onNewLocation(ctx: Context): Promise<void> {
   const msg = ctx.message;
   const loc = msg?.location;
@@ -91,7 +113,7 @@ async function onNewLocation(ctx: Context): Promise<void> {
 
   const session = getSessionByFriendChat(msg.chat.id);
   if (!session) {
-    await ctx.reply(UNPAIRED_REPLY);
+    await replyUnpaired(ctx, msg.chat.id);
     return;
   }
   if (loc.live_period === undefined) {
@@ -106,6 +128,7 @@ async function onEditedLocation(ctx: Context): Promise<void> {
   const loc = msg?.location;
   if (!msg || !loc) return;
 
+  // Unpaired chat: ignore silently (never reply to edits, never log).
   const session = getSessionByFriendChat(msg.chat.id);
   if (!session) return;
   // Ignore edits to an older location message than the one we are tracking.
@@ -141,22 +164,25 @@ async function applyLive(
 ): Promise<void> {
   const now = Date.now();
   const wasLive = session.location !== null;
-  const gap = secondsSince(session.lastUpdateAt, now);
+  const gap = secondsSince(session.lastHeardAt, now);
 
-  session.location = {
-    lat: loc.latitude,
-    lon: loc.longitude,
-    accuracy: loc.horizontal_accuracy ?? null,
-    heading: loc.heading ?? null,
-    liveUntil: liveUntilMs(msg, loc.live_period ?? 0),
-  };
-  session.liveMessageId = msg.message_id;
-  session.stopped = false;
-  session.lastUpdateAt = now;
+  const outcome = recordFix(
+    session,
+    {
+      messageId: msg.message_id,
+      lat: loc.latitude,
+      lon: loc.longitude,
+      accuracy: loc.horizontal_accuracy ?? null,
+      heading: loc.heading ?? null,
+      liveUntil: liveUntilMs(msg, loc.live_period ?? 0),
+    },
+    now,
+  );
 
   console.log(
     `LOC ${hhmmss(now)} ${session.friendName} ${loc.latitude} ${loc.longitude} ` +
-      `acc=${loc.horizontal_accuracy ?? "?"} gap=${gap === null ? "-" : `${gap}s`}`,
+      `acc=${loc.horizontal_accuracy ?? "?"} gap=${gap === null ? "-" : `${gap}s`}` +
+      (outcome === "held" ? " weak, kept previous good fix" : ""),
   );
 
   // An update that arrives after the period already ended counts as stop signal (b).

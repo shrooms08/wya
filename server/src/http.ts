@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { createSession, expireIfEnded, getSession, secondsSince, statusOf } from "./sessions.js";
+import { createSession, expireIfEnded, getSession, isGoodAccuracy, secondsSince, statusOf } from "./sessions.js";
+
+function iso(ms: number | null): string | null {
+  return ms === null ? null : new Date(ms).toISOString();
+}
 
 /** Preset replies. Free text is never accepted. */
 const REPLIES = {
@@ -42,21 +46,31 @@ export function createHttpApp({ friendLink, sendToFriend }: HttpDeps): Hono {
   });
 
   app.get("/api/state", (c) => {
+    const now = Date.now();
     const session = getSession(c.req.query("code") ?? "");
-    if (session) expireIfEnded(session);
-    const status = statusOf(session);
+    if (session) expireIfEnded(session, now);
+    const status = statusOf(session, now);
     const loc = status === "live" || status === "stale" ? session?.location ?? null : null;
-    const updatedAt = session?.lastUpdateAt ?? null;
+    const lastHeardAt = session?.lastHeardAt ?? null;
     return c.json({
       paired: session?.friendChatId != null,
       friendName: session?.friendName ?? null,
       status,
       lat: loc?.lat ?? null,
       lon: loc?.lon ?? null,
+      /** Accuracy (m) of the returned coordinates; null if unknown. */
       accuracy: loc?.accuracy ?? null,
       heading: loc?.heading ?? null,
-      updatedAt: updatedAt === null ? null : new Date(updatedAt).toISOString(),
-      secondsSinceUpdate: secondsSince(updatedAt),
+      /** Quality of the returned coordinates. */
+      signal: loc ? (isGoodAccuracy(loc.accuracy) ? "good" : "weak") : null,
+      /** When the returned coordinates were received. */
+      positionAt: iso(loc?.receivedAt ?? null),
+      /** When any update last arrived (may be newer than positionAt). */
+      lastHeardAt: iso(lastHeardAt),
+      serverTime: iso(now),
+      // Kept for compatibility: same as lastHeardAt.
+      updatedAt: iso(lastHeardAt),
+      secondsSinceUpdate: secondsSince(lastHeardAt, now),
     });
   });
 

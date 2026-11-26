@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { config } from "./config.js";
 import { hhmmss, logStop } from "./log.js";
 import { loadPairings, savePairings, type PairingRecord } from "./pairings.js";
 
@@ -12,8 +13,10 @@ import { loadPairings, savePairings, type PairingRecord } from "./pairings.js";
 /** Telegram's special live_period meaning "can be edited indefinitely" (Bot API: 0x7FFFFFFF). */
 export const LIVE_PERIOD_INDEFINITE = 0x7fffffff;
 
-/** No update for longer than this means the location is "stale". */
-export const STALE_AFTER_SECONDS = 60;
+/** A fix is "good" if its accuracy is at most this many metres, or unknown. */
+export const GOOD_FIX_MAX_ACCURACY_M = 50;
+/** A weak fix does not replace a good fix younger than this. */
+export const HOLD_GOOD_FIX_SECONDS = 120;
 
 const MAX_SESSIONS = 1000;
 const CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -24,6 +27,17 @@ export interface LiveLocation {
   accuracy: number | null;
   heading: number | null;
   /** When the live period ends, in ms since epoch. null = indefinite. */
+  liveUntil: number | null;
+  /** When these coordinates were received (ms). */
+  receivedAt: number;
+}
+
+export interface Fix {
+  messageId: number;
+  lat: number;
+  lon: number;
+  accuracy: number | null;
+  heading: number | null;
   liveUntil: number | null;
 }
 
@@ -38,8 +52,8 @@ export interface Session {
   liveMessageId: number | null;
   location: LiveLocation | null;
   stopped: boolean;
-  /** When we last received a location update (ms). Memory only. */
-  lastUpdateAt: number | null;
+  /** When any location update last arrived, even a rejected weak one (ms). Memory only. */
+  lastHeardAt: number | null;
 }
 
 export type Status =
@@ -63,7 +77,7 @@ function blankSession(code: string, wearerName: string): Session {
     liveMessageId: null,
     location: null,
     stopped: false,
-    lastUpdateAt: null,
+    lastHeardAt: null,
   };
 }
 
@@ -71,7 +85,7 @@ function clearLocation(session: Session): void {
   session.liveMessageId = null;
   session.location = null;
   session.stopped = false;
-  session.lastUpdateAt = null;
+  session.lastHeardAt = null;
 }
 
 /** Write every paired session to disk (pairing fields only). */
@@ -191,6 +205,41 @@ export function expireIfEnded(session: Session, now = Date.now()): boolean {
   return true;
 }
 
+export function isGoodAccuracy(accuracy: number | null): boolean {
+  return accuracy === null || accuracy <= GOOD_FIX_MAX_ACCURACY_M;
+}
+
+/**
+ * Record a live-location update. A weak fix (accuracy > 50 m) does not replace a good
+ * fix that is less than 120 s old: we keep the held coordinates and only note that we
+ * heard from the friend. Otherwise the new fix is accepted.
+ */
+export function recordFix(session: Session, fix: Fix, now = Date.now()): "accepted" | "held" {
+  session.lastHeardAt = now;
+  session.liveMessageId = fix.messageId;
+  session.stopped = false;
+
+  const held = session.location;
+  const keepHeld =
+    !isGoodAccuracy(fix.accuracy) &&
+    held !== null &&
+    isGoodAccuracy(held.accuracy) &&
+    now - held.receivedAt < HOLD_GOOD_FIX_SECONDS * 1000;
+  if (keepHeld) {
+    held.liveUntil = fix.liveUntil;
+    return "held";
+  }
+  session.location = {
+    lat: fix.lat,
+    lon: fix.lon,
+    accuracy: fix.accuracy,
+    heading: fix.heading,
+    liveUntil: fix.liveUntil,
+    receivedAt: now,
+  };
+  return "accepted";
+}
+
 export function secondsSince(ms: number | null, now = Date.now()): number | null {
   return ms === null ? null : Math.max(0, Math.round((now - ms) / 1000));
 }
@@ -200,6 +249,6 @@ export function statusOf(session: Session | undefined, now = Date.now()): Status
   if (session.friendChatId === null) return "waiting_for_friend";
   if (session.stopped) return "stopped";
   if (!session.location) return "waiting_for_location";
-  const age = secondsSince(session.lastUpdateAt, now) ?? 0;
-  return age > STALE_AFTER_SECONDS ? "stale" : "live";
+  const age = secondsSince(session.lastHeardAt, now) ?? 0;
+  return age > config.staleSeconds ? "stale" : "live";
 }

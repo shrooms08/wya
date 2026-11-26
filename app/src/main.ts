@@ -1,77 +1,86 @@
-import {
-  waitForEvenAppBridge,
-  TextContainerProperty,
-  CreateStartUpPageContainer,
-  TextContainerUpgrade,
-  OsEventTypeList,
-} from '@evenrealities/even_hub_sdk'
+import { OsEventTypeList, waitForEvenAppBridge } from '@evenrealities/even_hub_sdk'
+import { fetchState, type Snapshot } from './api'
+import { POLL_INTERVAL_MS, SESSION_CODE } from './config'
+import { GlassesDisplay } from './display'
+import { fillInputs, initPanel, updatePanel } from './panel'
+import { getPosition, subscribe } from './position'
+import { computeScreen } from './screens'
 
-const bridge = await waitForEvenAppBridge()
-
-const mainText = new TextContainerProperty({
-  xPosition: 0,
-  yPosition: 0,
-  width: 576,
-  height: 288,
-  borderWidth: 0,
-  borderColor: 5,
-  paddingLength: 4,
-  containerID: 1,
-  containerName: 'main',
-  content: 'Wya',
-  isEventCapture: 1,
+// Never let a stray error take the app down.
+window.addEventListener('unhandledrejection', (e) => {
+  console.warn('Unhandled rejection:', e.reason)
+  e.preventDefault()
 })
 
-const result = await bridge.createStartUpPageContainer(
-  new CreateStartUpPageContainer({
-    containerTotalNum: 1,
-    textObject: [mainText],
-  }),
-)
+let snapshot: Snapshot | null = null
+let connected = true // until the first poll says otherwise ("Connecting")
+let display: GlassesDisplay | null = null
 
-console.log('Page created:', result === 0 ? 'success' : `failed (${result})`)
-
-// Reads the event type out of one envelope.
-//
-// CLICK_EVENT is 0, and protobuf omits zero-value fields on the wire, so a
-// single tap arrives as an envelope whose `eventType` is `undefined`. The
-// default has to be resolved INSIDE the envelope check. Writing
-// `event.sysEvent?.eventType ?? OsEventTypeList.CLICK_EVENT` instead would
-// read CLICK on events that carry no `sysEvent` at all, so every scroll,
-// exit and audio frame would fire the tap handler.
-function eventTypeOf(envelope?: { eventType?: OsEventTypeList }): OsEventTypeList | null {
-  if (!envelope) return null
-  return envelope.eventType ?? OsEventTypeList.CLICK_EVENT
+function render(): void {
+  const screen = computeScreen({
+    snapshot,
+    connected,
+    wearer: getPosition(),
+    code: SESSION_CODE,
+    nowLocal: Date.now(),
+  })
+  display?.show(screen) // only changed text is actually sent
+  updatePanel({ code: SESSION_CODE, snapshot, connected, screen })
 }
 
-// Event routing, critical details:
-//   • Taps/double-taps/lifecycle come through `event.sysEvent`.
-//     Scroll gestures come through `event.textEvent`. Never mix them.
-//   • Double-tap → `shutDownPageContainer(1)` is a root-level check: it
-//     must fire no matter which envelope the event arrives in, so users
-//     can always exit the app.
-//   • Check DOUBLE_CLICK_EVENT before CLICK_EVENT.
-const unsubscribe = bridge.onEvenHubEvent(event => {
-  const sysType = eventTypeOf(event.sysEvent)
-  const textType = eventTypeOf(event.textEvent)
-
-  if (sysType === OsEventTypeList.DOUBLE_CLICK_EVENT || textType === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-    bridge.shutDownPageContainer(1)
-    return
+async function poll(): Promise<void> {
+  try {
+    snapshot = await fetchState(SESSION_CODE)
+    connected = true
+  } catch (err) {
+    connected = false
+    console.warn('State fetch failed:', err instanceof Error ? err.message : err)
+  } finally {
+    render()
+    setTimeout(poll, POLL_INTERVAL_MS)
   }
+}
 
-  if (sysType === OsEventTypeList.CLICK_EVENT || textType === OsEventTypeList.CLICK_EVENT) {
-    bridge.textContainerUpgrade(
-      new TextContainerUpgrade({
-        containerID: 1,
-        containerName: 'main',
-        content: 'Tap received',
-      }),
-    )
-    return
-  }
+// Phone-side panel and polling start right away, independent of the glasses bridge.
+initPanel(SESSION_CODE)
+fillInputs(getPosition())
+subscribe((position) => {
+  fillInputs(position)
+  render()
+})
+setInterval(render, 1000) // ages the "updated N s ago" text; unchanged text is not resent
+render()
+void poll()
 
-  if (sysType === OsEventTypeList.SYSTEM_EXIT_EVENT || sysType === OsEventTypeList.ABNORMAL_EXIT_EVENT) {
-    unsubscribe()
-  }
+// Glasses display.
+void waitForEvenAppBridge().then(async (bridge) => {
+  const glasses = new GlassesDisplay(bridge)
+  const ok = await glasses.create(
+    computeScreen({ snapshot, connected, wearer: getPosition(), code: SESSION_CODE, nowLocal: Date.now() }),
+  )
+  if (!ok) return
+  display = glasses
+  render()
+
+  // Reads the event type out of one envelope. CLICK_EVENT is 0 and protobuf omits
+  // zero values, so a tap arrives with eventType undefined; resolve that default only
+  // INSIDE an envelope that exists.
+  const eventTypeOf = (envelope?: { eventType?: OsEventTypeList }): OsEventTypeList | null =>
+    envelope ? (envelope.eventType ?? OsEventTypeList.CLICK_EVENT) : null
+
+  const unsubscribe = bridge.onEvenHubEvent((event) => {
+    const sysType = eventTypeOf(event.sysEvent)
+    const textType = eventTypeOf(event.textEvent)
+
+    // Double press exits, whichever envelope it arrives in.
+    if (sysType === OsEventTypeList.DOUBLE_CLICK_EVENT || textType === OsEventTypeList.DOUBLE_CLICK_EVENT) {
+      void bridge.shutDownPageContainer(1)
+      return
+    }
+    // Single press: intentionally does nothing for now.
+
+    if (sysType === OsEventTypeList.SYSTEM_EXIT_EVENT || sysType === OsEventTypeList.ABNORMAL_EXIT_EVENT) {
+      unsubscribe()
+    }
+  })
 })
