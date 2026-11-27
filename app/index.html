@@ -34,6 +34,9 @@
       .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .error { color: #F87171; font-size: 12px; min-height: 1em; margin: 0 0 8px; }
       .hint { color: #A3A3A3; font-size: 12px; margin: 8px 0 0; }
+      .source { display: flex; gap: 16px; }
+      .radio { display: flex; align-items: center; gap: 6px; font-size: 14px; color: inherit; }
+      .radio input { width: 18px; height: 18px; margin: 0; }
     </style>
   </head>
   <body>
@@ -48,10 +51,18 @@
         <dt>Glasses show</dt><dd id="glasses">—</dd>
       </dl>
 
+      <h2>Position source</h2>
+      <div class="source">
+        <label class="radio"><input type="radio" name="source" value="simulated" checked /> Simulated</label>
+        <label class="radio"><input type="radio" name="source" value="phone" /> Phone</label>
+      </div>
+      <p id="phone-status" class="hint"></p>
+      <p id="phone-error" class="error"></p>
+
       <h2>Test position</h2>
       <section class="sim">
         <span class="sim-label">SIMULATED</span>
-        <p class="hint" style="margin-top:0">Your position as the wearer. Not your real location.</p>
+        <p class="hint" style="margin-top:0">Your position as the wearer. Not your real location. Used when the source is Simulated.</p>
         <form id="pos-form">
           <label>Latitude <input id="lat" inputmode="decimal" autocomplete="off" /></label>
           <label>Longitude <input id="lon" inputmode="decimal" autocomplete="off" /></label>

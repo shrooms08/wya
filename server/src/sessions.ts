@@ -28,12 +28,14 @@ export interface LiveLocation {
   heading: number | null;
   /** When the live period ends, in ms since epoch. null = indefinite. */
   liveUntil: number | null;
-  /** When these coordinates were received (ms). */
-  receivedAt: number;
+  /** Telegram time of these coordinates (ms): edit_date, else date. */
+  fixAt: number;
 }
 
 export interface Fix {
   messageId: number;
+  /** Telegram time of the fix (ms): edit_date if present, otherwise date. Not arrival time. */
+  at: number;
   lat: number;
   lon: number;
   accuracy: number | null;
@@ -52,7 +54,7 @@ export interface Session {
   liveMessageId: number | null;
   location: LiveLocation | null;
   stopped: boolean;
-  /** When any location update last arrived, even a rejected weak one (ms). Memory only. */
+  /** Telegram time of the latest update, even a held weak or expired one (ms). Memory only. */
   lastHeardAt: number | null;
 }
 
@@ -209,13 +211,30 @@ export function isGoodAccuracy(accuracy: number | null): boolean {
   return accuracy === null || accuracy <= GOOD_FIX_MAX_ACCURACY_M;
 }
 
+export type FixOutcome = "accepted" | "held" | "old" | "expired";
+
 /**
- * Record a live-location update. A weak fix (accuracy > 50 m) does not replace a good
- * fix that is less than 120 s old: we keep the held coordinates and only note that we
- * heard from the friend. Otherwise the new fix is accepted.
+ * Record a live-location update. All times are TELEGRAM times (edit_date/date), never
+ * arrival times: after downtime Telegram delivers a backlog all at once.
+ * - "old": the fix is older than the latest one we heard; ignored.
+ * - "expired": its live period (date + live_period) has already ended; the session is
+ *   marked stopped and coordinates cleared (stop signal b, logged here once).
+ * - "held": a weak fix (accuracy > 50 m) arrived while we hold a good fix less than 120 s
+ *   older than it; we keep the held coordinates and only note that we heard from the friend.
+ * - "accepted": the new fix replaces the held one.
  */
-export function recordFix(session: Session, fix: Fix, now = Date.now()): "accepted" | "held" {
-  session.lastHeardAt = now;
+export function recordFix(session: Session, fix: Fix, now = Date.now()): FixOutcome {
+  if (session.lastHeardAt !== null && fix.at < session.lastHeardAt) return "old";
+  session.lastHeardAt = fix.at;
+
+  if (fix.liveUntil !== null && fix.liveUntil <= now) {
+    if (!session.stopped || session.location) {
+      logStop("b", session.friendName ?? "?", `update from ${hhmmss(fix.at)} arrived after its live period ended at ${hhmmss(fix.liveUntil)}`);
+    }
+    markStopped(session);
+    return "expired";
+  }
+
   session.liveMessageId = fix.messageId;
   session.stopped = false;
 
@@ -224,7 +243,7 @@ export function recordFix(session: Session, fix: Fix, now = Date.now()): "accept
     !isGoodAccuracy(fix.accuracy) &&
     held !== null &&
     isGoodAccuracy(held.accuracy) &&
-    now - held.receivedAt < HOLD_GOOD_FIX_SECONDS * 1000;
+    fix.at - held.fixAt < HOLD_GOOD_FIX_SECONDS * 1000;
   if (keepHeld) {
     held.liveUntil = fix.liveUntil;
     return "held";
@@ -235,7 +254,7 @@ export function recordFix(session: Session, fix: Fix, now = Date.now()): "accept
     accuracy: fix.accuracy,
     heading: fix.heading,
     liveUntil: fix.liveUntil,
-    receivedAt: now,
+    fixAt: fix.at,
   };
   return "accepted";
 }

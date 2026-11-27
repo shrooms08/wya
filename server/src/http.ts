@@ -63,9 +63,9 @@ export function createHttpApp({ friendLink, sendToFriend }: HttpDeps): Hono {
       heading: loc?.heading ?? null,
       /** Quality of the returned coordinates. */
       signal: loc ? (isGoodAccuracy(loc.accuracy) ? "good" : "weak") : null,
-      /** When the returned coordinates were received. */
-      positionAt: iso(loc?.receivedAt ?? null),
-      /** When any update last arrived (may be newer than positionAt). */
+      /** Telegram time of the returned coordinates. */
+      positionAt: iso(loc?.fixAt ?? null),
+      /** Telegram time of the latest update (may be newer than positionAt). */
       lastHeardAt: iso(lastHeardAt),
       serverTime: iso(now),
       // Kept for compatibility: same as lastHeardAt.

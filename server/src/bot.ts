@@ -4,13 +4,11 @@ import { config } from "./config.js";
 import { hhmmss, logStop } from "./log.js";
 import {
   LIVE_PERIOD_INDEFINITE,
-  expireIfEnded,
   getSession,
   getSessionByFriendChat,
   markStopped,
   pairFriend,
   recordFix,
-  secondsSince,
   unpairFriend,
   type Session,
 } from "./sessions.js";
@@ -145,7 +143,6 @@ async function onEditedLocation(ctx: Context): Promise<void> {
   // Resume: an active live location we never saw start (e.g. after a server restart,
   // since message ids are memory only). Track it right away, without re-announcing.
   const resumed = session.liveMessageId === null;
-  if (resumed) console.log(`RESUME ${session.friendName}`);
   await applyLive(ctx, session, msg, loc, { resumed });
 }
 
@@ -155,6 +152,9 @@ function liveUntilMs(msg: Message, livePeriod: number): number | null {
   return (msg.date + livePeriod) * 1000;
 }
 
+/** Arrivals later than this after their Telegram time are flagged "late=" in LOC lines. */
+const LATE_AFTER_MS = 10_000;
+
 async function applyLive(
   ctx: Context,
   session: Session,
@@ -163,13 +163,17 @@ async function applyLive(
   { resumed }: { resumed: boolean },
 ): Promise<void> {
   const now = Date.now();
+  // The fix's time is Telegram's (edit_date, else date), not our arrival time:
+  // after downtime Telegram delivers queued updates all at once.
+  const at = (msg.edit_date ?? msg.date) * 1000;
   const wasLive = session.location !== null;
-  const gap = secondsSince(session.lastHeardAt, now);
+  const previousAt = session.lastHeardAt;
 
   const outcome = recordFix(
     session,
     {
       messageId: msg.message_id,
+      at,
       lat: loc.latitude,
       lon: loc.longitude,
       accuracy: loc.horizontal_accuracy ?? null,
@@ -179,14 +183,20 @@ async function applyLive(
     now,
   );
 
+  if (outcome === "old") {
+    console.log(`OLD ${hhmmss(at)} ${session.friendName}: older than latest update, ignored`);
+    return;
+  }
+  if (outcome === "expired") return; // logged as STOP (b) by recordFix
+
+  if (resumed) console.log(`RESUME ${session.friendName}`);
+  const gap = previousAt === null ? "-" : `${Math.round((at - previousAt) / 1000)}s`;
+  const late = now - at > LATE_AFTER_MS ? ` late=${Math.round((now - at) / 1000)}s` : "";
   console.log(
-    `LOC ${hhmmss(now)} ${session.friendName} ${loc.latitude} ${loc.longitude} ` +
-      `acc=${loc.horizontal_accuracy ?? "?"} gap=${gap === null ? "-" : `${gap}s`}` +
+    `LOC ${hhmmss(at)} ${session.friendName} ${loc.latitude} ${loc.longitude} ` +
+      `acc=${loc.horizontal_accuracy ?? "?"} gap=${gap}${late}` +
       (outcome === "held" ? " weak, kept previous good fix" : ""),
   );
-
-  // An update that arrives after the period already ended counts as stop signal (b).
-  if (expireIfEnded(session, now)) return;
 
   if (!wasLive && !resumed) {
     await ctx.api.sendMessage(msg.chat.id, `Sharing with ${session.wearerName}. Stop anytime from this chat.`);
