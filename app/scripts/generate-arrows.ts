@@ -454,6 +454,24 @@ sheet(
   join(DOCS, 'arrows-anim-preview.png'),
 )
 
+// App icon: 24 x 24 greyscale arrow (Even Hub expects a monochrome public/icon.png).
+{
+  const N = 24
+  const icon = new Uint8Array(N * N)
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const cx = x + 0.5 - N / 2
+      const head = y >= 2 && y < 13 && Math.abs(cx) <= (y - 2) * 0.95 + 0.5 // triangle, tip at the top
+      const shaft = y >= 13 && y < 22 && Math.abs(cx) <= 3
+      icon[y * N + x] = head || shaft ? 15 : 0
+    }
+  }
+  const png = new PNG({ width: N, height: N, colorType: 0, inputColorType: 0, bitDepth: 8 })
+  png.data = Buffer.from(icon.map((v) => v * 17))
+  mkdirSync(join(HERE, '../public'), { recursive: true })
+  writeFileSync(join(HERE, '../public/icon.png'), PNG.sync.write(png, { colorType: 0, inputColorType: 0, bitDepth: 8 }))
+}
+
 // Report sizes.
 for (const style of ['code', 'solid']) {
   const sizes = readdirSync(join(ASSETS, style)).map((f) => statSync(join(ASSETS, style, f)).size)

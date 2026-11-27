@@ -1,37 +1,17 @@
-# minimal
+# Wya app (Even G2)
 
-Bare Even Hub G2 starter. Vite + TypeScript + SDK + CLI + simulator, one text container that renders `Hello from G2!`.
-
-## Run
+The glasses app and its phone-side page. The glasses show an arrow and the distance to a
+friend who shares their Telegram live location with the Wya server.
 
 ```bash
 npm install
-npm run dev
+npm run dev        # Vite dev server on :5173 (API: VITE_API_BASE, default http://localhost:8787)
+npm run simulate   # Even Hub simulator pointed at the dev server
+npm test           # unit tests
+npm run pack       # production build + whitelist check + out.ehpk (not committed)
 ```
 
-Then either:
-- **Simulator:** `npm run simulate`
-- **Real glasses:** `npx evenhub qr --url http://<your-ip>:5173` and scan with the Even Hub companion app.
-
-## Pack for distribution
-
-```bash
-npm run pack
-```
-
-Produces an `.ehpk` file.
-
-## What's in here
-
-| File | Purpose |
-|---|---|
-| `index.html` | WebView host. Viewport meta tag locks zoom; CSS kills iOS double-tap zoom + rubber-band scroll. |
-| `src/main.ts` | Creates a single full-canvas text container at app startup. |
-| `app.json` | Even Hub manifest. No permissions by default. |
-| `tsconfig.json` | Standard Vite vanilla-ts config. |
-| `vite.config.ts` | Dev server on port 5173, host binding for LAN QR access. |
-
-## Next steps
-
-- Add containers, input handling, lifecycle events — see the `everything-evenhub` skill suite.
-- Pick another template if you need microphone/STT (`asr`), image display (`image`), or long-form reading (`text-heavy`).
+- `app.json`: package `com.wya.glasses`, name "Wya". Keep `permissions.network.whitelist` in step with `VITE_API_BASE` (`npm run pack` checks).
+- `.env.production`: the marked place for the production server URL.
+- `npm run arrows`: regenerates the arrow images, previews in `../docs/`, and `public/icon.png`.
+- Developer tools (simulated position, heading, walking, arrow settings) are in the collapsible "Simulator controls" section of the phone page; in a production build they sit behind "Developer".

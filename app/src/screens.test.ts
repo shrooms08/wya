@@ -27,7 +27,7 @@ function snap(over: Partial<ServerState>, receivedAtLocal = 1_000): Snapshot {
     },
   }
 }
-const base = { connected: true, code: 'DEMO01', nowLocal: 1_000, heading: null }
+const base = { connected: true, hasSession: true, nowLocal: 1_000, heading: null }
 // Wearer 150 m north of the friend: the friend is due south (bearing 180).
 const north150 = destinationPoint(friend, 0, 150)
 
@@ -42,12 +42,10 @@ describe('computeScreen: plain screens (unchanged from Phase 2)', () => {
   })
   it('server states without a position', () => {
     const s = (status: ServerState['status']) => computeScreen({ ...base, snapshot: snap({ status }), wearer: north150 })
-    expect(s('unknown_code')).toMatchObject({ title: 'WYA', body: 'Code not found' })
-    expect(s('waiting_for_friend')).toMatchObject({ title: 'WYA', body: 'Send your link\nCode DEMO01' })
+    expect(s('waiting_for_friend')).toMatchObject({ title: 'WYA', body: 'Send your link', interaction: 'none' })
     expect(s('waiting_for_location')).toMatchObject({ title: 'ADA', body: `Paired. Waiting for location\n${ASK_HINT}`, interaction: 'ask' })
     expect(s('stopped')).toMatchObject({ title: 'ADA stopped sharing', body: ASK_HINT, interaction: 'ask' })
     expect(s('friend_left')).toMatchObject({ title: 'ADA left', body: 'Send your link again', interaction: 'none' })
-    expect(s('unknown_code').interaction).toBe('none')
   })
   it('asks for the wearer position', () => {
     expect(computeScreen({ ...base, snapshot: snap({}), wearer: null })).toMatchObject({ kind: 'plain', body: 'Set your position' })
@@ -93,6 +91,22 @@ describe('computeScreen: arrow screens', () => {
     })
     expect(screen).toMatchObject({ kind: 'arrow', lines: ['ADA', '1.2 km', 'last seen 3 min ago'] })
     if (screen.kind === 'arrow') expect(screen.relAngle).toBeCloseTo(180, 3)
+  })
+})
+
+describe('computeScreen: no session yet', () => {
+  it('asks the wearer to open Wya on the phone, whatever else is known', () => {
+    expect(computeScreen({ ...base, hasSession: false, snapshot: null, wearer: null })).toEqual({
+      kind: 'plain',
+      title: 'WYA',
+      body: 'Open Wya on your phone',
+      interaction: 'none',
+    })
+    expect(computeScreen({ ...base, hasSession: false, snapshot: snap({}), wearer: north150 }).kind).toBe('plain')
+  })
+  it('never shows the link code on the glasses', () => {
+    const screen = computeScreen({ ...base, snapshot: snap({ status: 'waiting_for_friend', code: 'ABCD2345' }), wearer: null })
+    expect(JSON.stringify(screen)).not.toContain('ABCD2345')
   })
 })
 

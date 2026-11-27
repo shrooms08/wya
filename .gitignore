@@ -9,3 +9,6 @@ dist/
 
 # Wya server: persisted pairings (local only, never commit)
 server/data/
+
+# App build settings (no secrets): tracked on purpose
+!app/.env.production

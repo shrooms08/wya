@@ -1,16 +1,18 @@
-import { OsEventTypeList, waitForEvenAppBridge } from '@evenrealities/even_hub_sdk'
-import { ageSeconds, fetchState, postReply, type Snapshot } from './api'
+import { OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
+import { ageSeconds, fetchState, postReply, UnauthorizedError, type Snapshot } from './api'
 import { preloadArrowImages } from './arrows'
-import { API_BASE, POLL_INTERVAL_MS, SESSION_CODE } from './config'
+import { API_BASE, POLL_INTERVAL_MS } from './config'
 import { quantize, type ArrowSteps } from './direction'
 import { GlassesDisplay } from './display'
 import { initialBearingDeg } from './geo'
 import { InteractionController, type Gesture } from './interaction'
 import { displayName } from './name'
 import { getHeading, initHeading, subscribe as subscribeHeading } from './heading'
+import { initLinkPanel, updateLinkPanel } from './link-panel'
 import { fillInputs, initPanel, updatePanel, type Readout } from './panel'
 import { attachBridge, getPosition, getSimulatedPosition, restoreSource, subscribe as subscribePosition } from './position'
 import { computeScreen, friendPosition, toFrame, type Frame } from './screens'
+import { serverApi, SessionController, sdkStore, webStore, type KeyValueStore } from './session'
 import { getSettings, subscribe as subscribeSettings } from './settings'
 
 /** Glasses events -> gestures (press, double press, swipe up/down, long press). */
@@ -25,10 +27,25 @@ const GESTURES: Partial<Record<OsEventTypeList, Gesture>> = {
 export interface AppOptions {
   /** Override the server (dev checks against a mock). */
   apiBase?: string
+  /** Override where the session is stored (dev checks). */
+  store?: KeyValueStore
 }
 
-/** The normal app: polling, heading, arrow, glasses display and phone-side panel. */
-export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
+/** The glasses bridge, or null if it does not appear quickly (e.g. a plain browser). */
+function bridgeWithin(ms: number): Promise<EvenAppBridge | null> {
+  return Promise.race([waitForEvenAppBridge(), new Promise<null>((r) => setTimeout(() => r(null), ms))])
+}
+
+/** The normal app: onboarding, polling, heading, arrow, glasses display and phone-side panel. */
+export async function startApp({ apiBase = API_BASE, store }: AppOptions = {}): Promise<void> {
+  // The wearer key lives in the Even app's storage (SDK) when available, else localStorage.
+  const earlyBridge = await bridgeWithin(1500)
+  const sessions = new SessionController(store ?? (earlyBridge ? sdkStore(earlyBridge) : webStore()), serverApi(apiBase), () => {
+    if (!sessions.session) snapshot = null
+    updateLinkPanel(sessions.session, snapshot)
+    render()
+  })
+
   let snapshot: Snapshot | null = null
   let connected = true // until the first poll says otherwise ("Connecting")
   let display: GlassesDisplay | null = null
@@ -36,7 +53,13 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
   let arrow: { steps: ArrowSteps; sector: number } | null = null
   const SHOWN_KEY = 'wya.shownMessageId'
   const interaction = new InteractionController({
-    send: (key) => postReply(SESSION_CODE, key, apiBase),
+    send: async (key) => {
+      const s = sessions.session
+      if (!s) return 'unauthorized'
+      const result = await postReply(s.wearerKey, key, apiBase)
+      if (result === 'unauthorized') await sessions.unauthorized()
+      return result
+    },
     onChange: () => render(),
     loadShownId: () => {
       try {
@@ -64,7 +87,7 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
       connected,
       wearer,
       heading: heading?.deg ?? null,
-      code: SESSION_CODE,
+      hasSession: sessions.session !== null,
       nowLocal: Date.now(),
     })
     // Temporary screens (reply menu, sent, friend message) replace the main screen; no arrow.
@@ -101,20 +124,32 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
   }
 
   async function poll(): Promise<void> {
+    const s = sessions.session
     try {
-      snapshot = await fetchState(SESSION_CODE, apiBase)
+      if (!s) {
+        connected = true
+        return // onboarding: nothing to poll
+      }
+      snapshot = await fetchState(s.wearerKey, apiBase)
       connected = true
+      await sessions.sync(snapshot.state.code, snapshot.state.link)
     } catch (err) {
-      connected = false
-      console.warn('State fetch failed:', err instanceof Error ? err.message : err)
+      if (err instanceof UnauthorizedError) {
+        await sessions.unauthorized() // session deleted or expired on the server: back to onboarding
+      } else {
+        connected = false
+        console.warn('State fetch failed:', err instanceof Error ? err.message : err)
+      }
     } finally {
+      updateLinkPanel(sessions.session, snapshot)
       render()
       setTimeout(poll, POLL_INTERVAL_MS)
     }
   }
 
-  // Phone-side panel and polling start right away, independent of the glasses bridge.
-  initPanel(SESSION_CODE, () => friendPosition(snapshot))
+  // Phone-side panel and polling start right away, independent of the glasses display.
+  initLinkPanel(sessions, () => void poll())
+  initPanel(() => friendPosition(snapshot))
   initHeading()
   let shownSimulated = getSimulatedPosition()
   fillInputs(shownSimulated)
@@ -126,13 +161,14 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
   subscribeHeading(render)
   subscribeSettings(render)
   restoreSource()
+  await sessions.init()
   setInterval(render, 1000) // ages counters and expires headings; unchanged text is not resent
   render()
   void poll()
 
   // Glasses display: preload arrow images first, then build the page.
   const imagesReady = preloadArrowImages()
-  void waitForEvenAppBridge().then(async (bridge) => {
+  void (earlyBridge ? Promise.resolve(earlyBridge) : waitForEvenAppBridge()).then(async (bridge) => {
     attachBridge(bridge)
     display = new GlassesDisplay(bridge, await imagesReady)
     render()

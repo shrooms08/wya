@@ -1,16 +1,16 @@
 import { Bot, type Context } from "grammy";
 import type { Location, Message } from "grammy/types";
 import { config } from "./config.js";
-import { hhmmss, logStop } from "./log.js";
+import { hhmmss, logStop, who } from "./log.js";
 import {
   LIVE_PERIOD_INDEFINITE,
-  getSession,
+  friendLeaves,
+  getSessionByCode,
   getSessionByFriendChat,
   markStopped,
   pairFriend,
   recordFix,
   recordFriendMessage,
-  unpairFriend,
   type Session,
 } from "./sessions.js";
 
@@ -73,15 +73,21 @@ export function createBot(token: string): Bot {
 
 async function onStart(ctx: Context): Promise<void> {
   const code = String(ctx.match ?? "").trim().toUpperCase();
-  const session = code ? getSession(code) : undefined;
+  const session = code ? getSessionByCode(code) : undefined;
   if (!session || !ctx.chat) {
     await ctx.reply("This link is invalid or has expired. Ask for a new one.");
     return;
   }
   const friendName = ctx.from?.first_name || "Friend";
-  pairFriend(session, ctx.chat.id, friendName);
+  // First Telegram user to open a link becomes the friend; nobody else can take it over.
+  const result = pairFriend(session, ctx.chat.id, friendName);
+  if (result === "taken") {
+    console.log(`PAIR ${hhmmss()} refused: link already in use`);
+    await ctx.reply(`This link is already in use. Ask ${session.wearerName} for a new one.`);
+    return;
+  }
   lastUnpairedReplyAt.delete(ctx.chat.id);
-  console.log(`PAIR ${hhmmss()} ${friendName} -> session ${session.code} (${session.wearerName})`);
+  console.log(`PAIR ${hhmmss()} ${who(friendName)} ${result === "paired" ? "paired" : "reopened the link"}`);
   await ctx.reply(
     `${session.wearerName} is trying to find you. Share your LIVE location here: ` +
       "tap the attach (paperclip) icon, Location, then Share My Live Location, " +
@@ -95,9 +101,9 @@ async function onStop(ctx: Context): Promise<void> {
     await ctx.reply("You are not paired with anyone.");
     return;
   }
-  const { wearerName, friendName, code } = session;
-  unpairFriend(session);
-  console.log(`UNPAIR ${hhmmss()} ${friendName} from session ${code}`);
+  const { wearerName, friendName } = session;
+  friendLeaves(session);
+  console.log(`UNPAIR ${hhmmss()} ${who(friendName)} sent /stop`);
   await ctx.reply(`You are unpaired. ${wearerName} can no longer see your location.`);
 }
 
@@ -113,7 +119,7 @@ async function onFriendText(ctx: Context): Promise<void> {
   if (!session) return;
   const at = msg.date * 1000;
   if (!recordFriendMessage(session, msg.text, at, msg.message_id)) return;
-  console.log(`MSG ${hhmmss(at)} ${session.friendName}: text (${session.lastFriendMessage?.text.length ?? 0} chars)`);
+  console.log(`MSG ${hhmmss(at)} ${who(session.friendName)}: text (${session.lastFriendMessage?.text.length ?? 0} chars)`);
   const now = Date.now();
   if (now - (lastAckAt.get(session.code) ?? 0) >= ACK_COOLDOWN_MS) {
     lastAckAt.set(session.code, now);
@@ -176,7 +182,7 @@ async function onEditedLocation(ctx: Context): Promise<void> {
   if (loc.live_period === undefined) {
     // Stop signal (a): only meaningful if we were actually tracking a live location.
     if (session.location) {
-      logStop("a", session.friendName ?? "?", "edited_message without live_period");
+      logStop("a", who(session.friendName), "edited_message without live_period");
       markStopped(session);
     }
     return;
@@ -225,16 +231,17 @@ async function applyLive(
   );
 
   if (outcome === "old") {
-    console.log(`OLD ${hhmmss(at)} ${session.friendName}: older than latest update, ignored`);
+    console.log(`OLD ${hhmmss(at)} ${who(session.friendName)}: older than latest update, ignored`);
     return;
   }
   if (outcome === "expired") return; // logged as STOP (b) by recordFix
 
-  if (resumed) console.log(`RESUME ${session.friendName}`);
+  if (resumed) console.log(`RESUME ${who(session.friendName)}`);
   const gap = previousAt === null ? "-" : `${Math.round((at - previousAt) / 1000)}s`;
   const late = now - at > LATE_AFTER_MS ? ` late=${Math.round((now - at) / 1000)}s` : "";
   console.log(
-    `LOC ${hhmmss(at)} ${session.friendName} ${loc.latitude} ${loc.longitude} ` +
+    // Coordinates and names only with LOG_COORDS=1 (local debugging).
+    `LOC ${hhmmss(at)} ${who(session.friendName)} ${config.logCoords ? `${loc.latitude} ${loc.longitude} ` : ""}` +
       `acc=${loc.horizontal_accuracy ?? "?"} gap=${gap}${late}` +
       (outcome === "held" ? " weak, kept previous good fix" : ""),
   );

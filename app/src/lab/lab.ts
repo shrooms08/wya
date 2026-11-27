@@ -270,13 +270,20 @@ async function labImageFormats(bridge: EvenAppBridge) {
  * URL: /?lab=scenes&ctl=http://localhost:8788
  */
 async function labScenes(ctl: string) {
-  const [{ startApp }, position, heading, settings] = await Promise.all([
+  const [{ startApp }, position, heading, settings, { memoryStore }] = await Promise.all([
     import('../app'),
     import('../position'),
     import('../heading'),
     import('../settings'),
+    import('../session'),
   ])
-  startApp({ apiBase: ctl })
+  // Session storage for the check: empty (onboarding) or pre-filled (?store=session).
+  const store = memoryStore()
+  if (new URLSearchParams(location.search).get('store') === 'session') {
+    const res = await fetch(`${ctl}/mock-session`)
+    await store.set('wya.session', await res.text())
+  }
+  void startApp({ apiBase: ctl, store })
   let seq = -1
   setInterval(async () => {
     try {
@@ -288,6 +295,9 @@ async function labScenes(ctl: string) {
         render?: 'image' | 'text'
         style?: 'code' | 'solid'
         anim?: 'off' | 'turn' | 'pulse'
+        fill?: { id: string; value: string }
+        submit?: string
+        click?: string
       }
       if (cmd.seq === seq) return
       seq = cmd.seq
@@ -302,6 +312,10 @@ async function labScenes(ctl: string) {
         position.setSimulatedPosition(cmd.pos)
       }
       if (cmd.heading !== undefined) heading.setSimulatedHeading(cmd.heading)
+      // Drive the phone page like a person would (the simulator cannot click the WebView).
+      if (cmd.fill) (document.getElementById(cmd.fill.id) as HTMLInputElement).value = cmd.fill.value
+      if (cmd.submit) (document.getElementById(cmd.submit) as HTMLFormElement).requestSubmit()
+      if (cmd.click) (document.getElementById(cmd.click) as HTMLElement).click()
       console.log('LAB scene applied', JSON.stringify(cmd))
     } catch {
       /* mock not up yet */

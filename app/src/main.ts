@@ -10,4 +10,4 @@ window.addEventListener('unhandledrejection', (e) => {
 // open the app with ?lab=<name>, e.g. http://localhost:5173/?lab=imu
 const lab = import.meta.env.DEV ? new URLSearchParams(location.search).get('lab') : null
 if (lab) void import('./lab/lab').then((m) => m.runLab(lab))
-else startApp()
+else void startApp()

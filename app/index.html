@@ -25,12 +25,12 @@
       #glasses { white-space: pre-line; font-family: ui-monospace, Menlo, monospace; color: #7CFC9A; }
       .sim { border: 1px dashed #777; border-radius: 8px; padding: 12px; }
       .sim-label { display: inline-block; font-size: 11px; font-weight: 600; color: #232323; background: #FACC15; border-radius: 4px; padding: 1px 6px; margin-bottom: 8px; }
-      form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
+      #pos-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
       label { display: grid; gap: 2px; font-size: 12px; color: #A3A3A3; }
       input { font: inherit; padding: 8px; border-radius: 6px; border: 1px solid #555; background: #1A1A1A; color: inherit; min-width: 0; }
       button { font: inherit; padding: 10px; border-radius: 6px; border: 1px solid #666; background: #3A3A3A; color: inherit; }
       button:disabled { opacity: .4; }
-      form button { align-self: end; }
+      #pos-form button { align-self: end; }
       .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .error { color: #F87171; font-size: 12px; min-height: 1em; margin: 0 0 8px; }
       .hint { color: #A3A3A3; font-size: 12px; margin: 8px 0 0; }
@@ -43,80 +43,131 @@
       button[aria-pressed="true"] { background: #14532D; border-color: #22C55E; }
       .radio { display: flex; align-items: center; gap: 6px; font-size: 14px; color: inherit; }
       .radio input { width: 18px; height: 18px; margin: 0; }
+      .lead { margin: 0 0 16px; color: #D4D4D4; }
+      #create-form { display: grid; grid-template-columns: 1fr; gap: 8px; }
+      #create-form label { font-size: 13px; }
+      .primary { background: #166534; border-color: #22C55E; color: #F0FDF4; font-weight: 600; }
+      .danger { border-color: #B91C1C; color: #FCA5A5; }
+      a.button { display: block; text-align: center; text-decoration: none; font: inherit; padding: 10px; border-radius: 6px; border: 1px solid #666; background: #3A3A3A; color: inherit; }
+      a.button.primary { background: #166534; border-color: #22C55E; color: #F0FDF4; }
+      .link-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
+      .link-row input { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+      .manage { margin-top: 16px; }
+      .link-button { background: none; border: none; color: #A3A3A3; text-decoration: underline; padding: 16px 0 0; }
+      details#simulator { margin-top: 24px; border-top: 1px solid #3A3A3A; padding-top: 8px; }
+      details#simulator summary { cursor: pointer; color: #A3A3A3; font-size: 14px; padding: 8px 0; }
+      [hidden] { display: none !important; }
     </style>
   </head>
   <body>
     <main>
       <h1>Wya</h1>
-      <dl>
-        <dt>Session code</dt><dd id="code">—</dd>
-        <dt>Server</dt><dd id="server">—</dd>
-        <dt>Friend</dt><dd id="friend">—</dd>
-        <dt>Status</dt><dd id="status">—</dd>
-        <dt>Distance</dt><dd id="distance">—</dd>
-        <dt>Glasses show</dt><dd id="glasses">—</dd>
-        <dt>Friend message</dt><dd id="message">—</dd>
-        <dt>Replies</dt><dd id="replies" class="mono pre">none yet</dd>
-      </dl>
 
-      <h2>Position source</h2>
-      <div class="source">
-        <label class="radio"><input type="radio" name="source" value="simulated" checked /> Simulated</label>
-        <label class="radio"><input type="radio" name="source" value="phone" /> Phone</label>
-      </div>
-      <p id="phone-status" class="hint"></p>
-      <p id="phone-error" class="error"></p>
-
-      <h2>Arrow</h2>
-      <div class="source">
-        <span class="label">Steps</span>
-        <label class="radio"><input type="radio" name="steps" value="16" /> 16</label>
-        <label class="radio"><input type="radio" name="steps" value="8" /> 8</label>
-      </div>
-      <div class="source">
-        <span class="label">Render</span>
-        <label class="radio"><input type="radio" name="render" value="image" /> Image</label>
-        <label class="radio"><input type="radio" name="render" value="text" /> Text</label>
-      </div>
-      <div class="source">
-        <span class="label">Style</span>
-        <label class="radio"><input type="radio" name="style" value="code" /> Code</label>
-        <label class="radio"><input type="radio" name="style" value="solid" /> Solid</label>
-      </div>
-      <div class="source">
-        <span class="label">Animation</span>
-        <label class="radio"><input type="radio" name="anim" value="off" /> Off</label>
-        <label class="radio"><input type="radio" name="anim" value="turn" /> Turn</label>
-        <label class="radio"><input type="radio" name="anim" value="pulse" /> Pulse</label>
-      </div>
-      <p id="readout" class="hint mono"></p>
-
-      <h2>Test position</h2>
-      <section class="sim">
-        <span class="sim-label">SIMULATED</span>
-        <p class="hint" style="margin-top:0">Your position as the wearer. Not your real location. Used when the source is Simulated.</p>
-        <form id="pos-form">
-          <label>Latitude <input id="lat" inputmode="decimal" autocomplete="off" /></label>
-          <label>Longitude <input id="lon" inputmode="decimal" autocomplete="off" /></label>
-          <button type="submit">Set</button>
+      <!-- Onboarding: shown when this phone has no link yet -->
+      <section id="onboarding" hidden>
+        <p class="lead">Find a friend with your glasses. Create your link, send it to your friend on Telegram, and they share their live location with you.</p>
+        <form id="create-form">
+          <label for="name">Your name</label>
+          <input id="name" maxlength="20" autocomplete="given-name" placeholder="e.g. Minos" />
+          <button id="create" type="submit" class="primary">Create my link</button>
         </form>
-        <p id="pos-error" class="error"></p>
-        <div class="buttons">
-          <button id="place-north" disabled>Place me 150 m north of friend</button>
-          <button id="place-east" disabled>Place me 500 m east of friend</button>
-          <button id="step-toward" disabled>Step 10 m toward friend</button>
-          <button id="step-away" disabled>Step 10 m away from friend</button>
-        </div>
-        <h3>Heading</h3>
-        <div class="buttons">
-          <button id="turn-left">Turn left 22.5°</button>
-          <button id="turn-right">Turn right 22.5°</button>
-          <button id="face-friend" disabled>Face friend</button>
-          <button id="face-away" disabled>Face away from friend</button>
-          <button id="walk" class="wide" aria-pressed="false" disabled>Walk: off</button>
-        </div>
-        <p class="hint">Current test position: <span id="me">not set</span>. The friend buttons work once a live position exists.</p>
+        <p id="create-error" class="error" role="alert"></p>
       </section>
+
+      <!-- With a link -->
+      <section id="session" hidden>
+        <h2>Your link</h2>
+        <p class="hint" style="margin-top:0">Send it to one friend. They open it in Telegram and share their live location.</p>
+        <div class="link-row">
+          <input id="link" readonly />
+          <button id="copy" type="button">Copy</button>
+        </div>
+        <div class="buttons">
+          <a id="tg-share" class="button primary" href="#" target="_blank" rel="noopener">Send via Telegram</a>
+          <button id="system-share" type="button" hidden>Share…</button>
+        </div>
+        <p id="link-note" class="hint" role="status"></p>
+
+        <dl>
+          <dt>Friend</dt><dd id="friend">—</dd>
+          <dt>Status</dt><dd id="status">—</dd>
+          <dt>Server</dt><dd id="server">—</dd>
+          <dt>Distance</dt><dd id="distance">—</dd>
+          <dt>Glasses show</dt><dd id="glasses">—</dd>
+          <dt>Friend message</dt><dd id="message">—</dd>
+          <dt>Replies</dt><dd id="replies" class="mono pre">none yet</dd>
+        </dl>
+
+        <div class="buttons manage">
+          <button id="unpair" type="button">Unpair friend</button>
+          <button id="new-link" type="button">New link</button>
+          <button id="start-over" type="button" class="danger wide">Start over</button>
+        </div>
+        <p id="manage-note" class="hint" role="status"></p>
+
+        <h2>Position source</h2>
+        <div class="source">
+          <label class="radio"><input type="radio" name="source" value="simulated" checked /> Simulated</label>
+          <label class="radio"><input type="radio" name="source" value="phone" /> Phone</label>
+        </div>
+        <p id="phone-status" class="hint"></p>
+        <p id="phone-error" class="error"></p>
+      </section>
+
+      <button id="dev-toggle" type="button" class="link-button" hidden>Developer</button>
+      <details id="simulator">
+        <summary>Simulator controls <span class="sim-label">SIMULATED</span></summary>
+
+        <h2>Arrow</h2>
+        <div class="source">
+          <span class="label">Steps</span>
+          <label class="radio"><input type="radio" name="steps" value="16" /> 16</label>
+          <label class="radio"><input type="radio" name="steps" value="8" /> 8</label>
+        </div>
+        <div class="source">
+          <span class="label">Render</span>
+          <label class="radio"><input type="radio" name="render" value="image" /> Image</label>
+          <label class="radio"><input type="radio" name="render" value="text" /> Text</label>
+        </div>
+        <div class="source">
+          <span class="label">Style</span>
+          <label class="radio"><input type="radio" name="style" value="code" /> Code</label>
+          <label class="radio"><input type="radio" name="style" value="solid" /> Solid</label>
+        </div>
+        <div class="source">
+          <span class="label">Animation</span>
+          <label class="radio"><input type="radio" name="anim" value="off" /> Off</label>
+          <label class="radio"><input type="radio" name="anim" value="turn" /> Turn</label>
+          <label class="radio"><input type="radio" name="anim" value="pulse" /> Pulse</label>
+        </div>
+        <p id="readout" class="hint mono"></p>
+
+        <h2>Test position</h2>
+        <section class="sim">
+          <p class="hint" style="margin-top:0">Your position as the wearer. Not your real location. Used when the source is Simulated.</p>
+          <form id="pos-form">
+            <label>Latitude <input id="lat" inputmode="decimal" autocomplete="off" /></label>
+            <label>Longitude <input id="lon" inputmode="decimal" autocomplete="off" /></label>
+            <button type="submit">Set</button>
+          </form>
+          <p id="pos-error" class="error"></p>
+          <div class="buttons">
+            <button id="place-north" disabled>Place me 150 m north of friend</button>
+            <button id="place-east" disabled>Place me 500 m east of friend</button>
+            <button id="step-toward" disabled>Step 10 m toward friend</button>
+            <button id="step-away" disabled>Step 10 m away from friend</button>
+          </div>
+          <h3>Heading</h3>
+          <div class="buttons">
+            <button id="turn-left">Turn left 22.5°</button>
+            <button id="turn-right">Turn right 22.5°</button>
+            <button id="face-friend" disabled>Face friend</button>
+            <button id="face-away" disabled>Face away from friend</button>
+            <button id="walk" class="wide" aria-pressed="false" disabled>Walk: off</button>
+          </div>
+          <p class="hint">Current test position: <span id="me">not set</span>. The friend buttons work once a live position exists.</p>
+        </section>
+      </details>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

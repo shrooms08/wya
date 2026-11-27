@@ -10,8 +10,10 @@ Nothing. The project starts from the official [evenhub-templates/minimal](https:
 
 1. `cd server && npm install`
 2. Paste your bot token from @BotFather into `server/.env` (`TELEGRAM_BOT_TOKEN=`); see `server/.env.example` for the other keys.
-3. `npm run dev` starts the Telegram bot (long polling) and the HTTP API on port 8787, and prints the friend link.
-4. Locations are kept in memory only; restarting the server forgets everything.
+3. `npm run dev` starts the Telegram bot (long polling) and the HTTP API on port 8787 (watch mode, for development).
+4. Open the app's phone page, enter your name and tap "Create my link"; send that link to your friend.
+
+Production: `npm run build && npm run start` (no watch mode), or the `server/Dockerfile` (data in the `/data` volume). Settings: `PORT`, `DATA_DIR`, `ALLOWED_ORIGINS`, `ALLOW_DEV_ORIGINS=0`, `TRUST_PROXY=1` behind one reverse proxy. A fixed development session is available with `DEV_SESSION=1` and `DEV_WEARER_KEY` (off by default).
 
 ## How direction works
 
@@ -41,8 +43,25 @@ One press or one gesture does the common thing; the wearer never types.
 | Friend's message (shown 10 s) | Open the reply menu | Send the top reply | — | Close the message |
 | Waiting for location, stopped, stale over 5 min ("Press to ask where they are") | Ask "Where are you?" | Ask "Where are you?" | Down: last message again | Exit the app |
 | Sent / Not sent / Wait a moment (2 s) | — | — | — | Close it |
-| Friend left, no connection, code not found, waiting for friend | — | — | — | Exit the app |
+| No link yet ("Open Wya on your phone"), friend left, no connection, waiting for friend | — | — | — | Exit the app |
 
 **Smart default.** The menu order and the long-press reply follow the distance: 30 m or more puts "On my way" first (then "Where exactly?", "I can see you"); under 30 m puts "I can see you" first (then "Where exactly?", "On my way"). The menu closes by itself after 8 seconds without input. Replies are fixed presets (no free text) and the server allows at most one every 2 seconds and 20 per minute.
 
 **The friend's side.** Only two things reach the glasses: their **live location** and their **plain text messages** (trimmed to 80 characters, shown for 10 seconds and kept for 10 minutes, never stored on disk). The bot confirms "Shown on <wearer>'s glasses." at most once a minute. Photos, stickers, voice notes and files do not reach the glasses; the bot says so at most once every 10 minutes. After the friend sends /stop the glasses show "<name> left" until someone pairs again.
+
+## Privacy and security
+
+**What your friend shares, and how they stop.** Your friend chooses to share their Telegram *live location* with the Wya bot, for a duration they pick. They can stop it at any time in Telegram, or send /stop to the bot to unpair completely. They can also send short text messages, which appear on your glasses. Photos, voice notes and files never reach the glasses.
+
+**What the server keeps.**
+- In memory only (gone when the server restarts): your friend's location, its accuracy and heading, and their latest text message (kept at most 10 minutes).
+- On disk: your session (the public link code, your name, a fingerprint of your private key, when it was created and last used) and who your friend is (their Telegram chat id and first name). **Locations and messages are never written to disk.**
+- Sessions that never get a friend are deleted after 24 hours; sessions not used for 7 days are deleted.
+- Server logs show times and accuracy, but no coordinates and no names.
+
+**Your link and your key.** Your link (`t.me/...?start=CODE`) is public: it only lets one friend connect. Reading your friend's location needs your **private wearer key**, which the server hands to your phone once, when you create the link, and then keeps only as a fingerprint. The key stays on your phone, in the Even app's storage. Someone who only has the link cannot see anything.
+
+**One friend per link.** The first person to open your link becomes your friend; anyone else who opens it is turned away. "Unpair friend" frees the link for someone new; "New link" makes a fresh link and the old one stops working; "Start over" deletes everything on the server.
+
+**Replies are fixed.** From the glasses you can only send the preset replies ("On my way", "Where exactly?", "I can see you", "Where are you?"). There is no free text, and replies are limited to one every 2 seconds and 20 a minute.
+

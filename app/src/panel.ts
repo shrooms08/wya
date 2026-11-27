@@ -1,4 +1,5 @@
 import type { Snapshot } from './api'
+import { statusLine } from './link-panel'
 import { REPLY_TEXT, type ReplyAttempt } from './interaction'
 import type { ArrowSteps } from './direction'
 import { destinationPoint, formatDistance, haversineMeters, initialBearingDeg, type LatLon } from './geo'
@@ -79,9 +80,22 @@ function setWalking(on: boolean): void {
   }, 1000)
 }
 
-export function initPanel(code: string, friend: () => LatLon | null): void {
+export function initPanel(friend: () => LatLon | null): void {
   getFriend = friend
-  $('code').textContent = code
+
+  // Simulator controls: open in development; in a production build hidden behind "Developer".
+  const sim = $<HTMLDetailsElement>('simulator')
+  if (import.meta.env.DEV) {
+    sim.open = true
+  } else {
+    sim.hidden = true
+    const toggle = $<HTMLButtonElement>('dev-toggle')
+    toggle.hidden = false
+    toggle.addEventListener('click', () => {
+      sim.hidden = !sim.hidden
+      toggle.textContent = sim.hidden ? 'Developer' : 'Hide developer tools'
+    })
+  }
 
   for (const r of radios('source')) {
     r.addEventListener('change', () => {
@@ -147,7 +161,7 @@ export function initPanel(code: string, friend: () => LatLon | null): void {
   setWalking(false)
 }
 
-const RESULT_LABEL = { sending: 'sending…', sent: 'sent', rate_limited: 'too fast (wait a moment)', failed: 'not sent' }
+const RESULT_LABEL = { sending: 'sending…', sent: 'sent', rate_limited: 'too fast (wait a moment)', failed: 'not sent', unauthorized: 'not sent (link no longer exists)' }
 
 export function updatePanel({ snapshot, connected, frame, readout, message, attempts }: PanelView): void {
   $('message').textContent = message ? `“${message.text}” · ${Math.round(message.ageMs / 60000)} min ago` : '—'
@@ -160,9 +174,7 @@ export function updatePanel({ snapshot, connected, frame, readout, message, atte
   const s = snapshot?.state
   $('server').textContent = connected ? (snapshot ? 'connected' : 'connecting…') : 'no connection (retrying)'
   $('friend').textContent = s?.friendName ?? '—'
-  $('status').textContent = s
-    ? s.status + (s.signal ? ` · ${s.signal} signal${s.accuracy != null ? ` (±${Math.round(s.accuracy)} m)` : ''}` : '')
-    : '—'
+  $('status').textContent = statusLine(s)
 
   const friend = getFriend()
   const wearer = getPosition() // active source

@@ -202,7 +202,14 @@ export class InteractionController {
       result = 'failed'
     }
     attempt.result = result
-    const title = result === 'sent' ? `Sent: ${REPLY_TEXT[key]}` : result === 'rate_limited' ? 'Wait a moment' : 'Not sent. Try again'
+    const title =
+      result === 'sent'
+        ? `Sent: ${REPLY_TEXT[key]}`
+        : result === 'rate_limited'
+          ? 'Wait a moment'
+          : result === 'unauthorized'
+            ? 'Not sent. Open Wya on your phone'
+            : 'Not sent. Try again'
     this.set({ kind: 'result', title, deadline: Date.now() + RESULT_MS })
   }
 

@@ -45,7 +45,8 @@ export interface ScreenInput {
   wearer: LatLon | null
   /** Wearer heading in degrees from true north (direction of travel), or null. */
   heading: number | null
-  code: string
+  /** False until the wearer has created a link on the phone. */
+  hasSession: boolean
   nowLocal: number
 }
 
@@ -73,17 +74,16 @@ const plain = (title: string, body: string, interaction: Interaction = 'none'): 
   interaction,
 })
 
-export function computeScreen({ snapshot, connected, wearer, heading, code, nowLocal }: ScreenInput): Screen {
+export function computeScreen({ snapshot, connected, wearer, heading, hasSession, nowLocal }: ScreenInput): Screen {
+  if (!hasSession) return plain('WYA', 'Open Wya on your phone')
   if (!snapshot) return plain('WYA', connected ? 'Connecting' : 'No connection')
   if (!connected) return plain('WYA', 'No connection')
 
   const s = snapshot.state
   const name = displayName(s.friendName)
   switch (s.status) {
-    case 'unknown_code':
-      return plain('WYA', 'Code not found')
     case 'waiting_for_friend':
-      return plain('WYA', `Send your link\nCode ${code}`)
+      return plain('WYA', 'Send your link')
     case 'waiting_for_location':
       return plain(name, `Paired. Waiting for location\n${ASK_HINT}`, 'ask')
     case 'stopped':

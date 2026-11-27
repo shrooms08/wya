@@ -1,8 +1,12 @@
-// App configuration. Change these two values to point at another server or session.
-// API_BASE must also be listed in app.json -> permissions -> network -> whitelist.
-// On real glasses "localhost" is the phone, so use your computer's LAN address there.
-export const API_BASE = 'http://localhost:8787'
-export const SESSION_CODE = 'DEMO01'
+// App configuration.
+//
+// API_BASE comes from the Vite environment variable VITE_API_BASE:
+//   development: http://localhost:8787 (default; override in app/.env.local)
+//   production:  set in app/.env.production (the production server URL arrives in Phase 5B)
+// Every origin used here must also be listed in app.json -> permissions -> network ->
+// whitelist; `npm run pack` checks that (scripts/check-whitelist.ts).
+// On real glasses "localhost" is the phone itself, so use your computer's LAN address there.
+export const API_BASE: string = (import.meta.env.VITE_API_BASE || 'http://localhost:8787').replace(/\/+$/, '')
 
 export const POLL_INTERVAL_MS = 3000
 export const FETCH_TIMEOUT_MS = 5000

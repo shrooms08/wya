@@ -2,11 +2,19 @@ import { serve } from "@hono/node-server";
 import { config } from "./config.js";
 import { createBot } from "./bot.js";
 import { createHttpApp } from "./http.js";
-import { allSessions, currentFriendMessage, ensureDevSession, expireIfEnded, restorePairings } from "./sessions.js";
+import {
+  allSessions,
+  currentFriendMessage,
+  ensureDevSession,
+  expireIfEnded,
+  migrateLegacyPairings,
+  restoreSessions,
+  sweepExpiredSessions,
+} from "./sessions.js";
 
-process.on("unhandledRejection", (err) => console.error("ERROR unhandled rejection:", err));
+process.on("unhandledRejection", (err) => console.error("ERROR unhandled rejection:", err instanceof Error ? err.message : err));
 
-restorePairings(); // logs "PAIRINGS loaded N" (no chat ids)
+restoreSessions(); // logs "SESSIONS loaded N" (no chat ids, no keys)
 
 const bot = createBot(config.token);
 
@@ -27,39 +35,62 @@ if (!username) {
 }
 const friendLink = (code: string) => `https://t.me/${username}?start=${code}`;
 
-const dev = ensureDevSession(config.devCode, config.wearerName);
-console.log(
-  `Bot @${username} ready. Dev session ${dev.code} for ${dev.wearerName} ` +
-    `(${dev.friendChatId === null ? "not paired yet" : `paired with ${dev.friendName}`}).`,
-);
-console.log(`Friend link: ${friendLink(config.devCode)}`);
+if (config.devSession) {
+  const dev = ensureDevSession(config.devCode, config.devWearerName, config.devWearerKey);
+  console.log(`DEV session ${dev.code} enabled (DEV_SESSION=1). Friend link: ${friendLink(dev.code)}`);
+} else {
+  console.log("No dev session (DEV_SESSION=0). Create sessions from the app.");
+}
+migrateLegacyPairings();
+sweepExpiredSessions();
+console.log(`Bot @${username} ready.`);
 
 const app = createHttpApp({
   friendLink,
   sendToFriend: (chatId, text) => bot.api.sendMessage(chatId, text),
+  notifyFriend: (chatId, text) => {
+    bot.api.sendMessage(chatId, text).catch(() => undefined);
+  },
+  allowedOrigins: config.allowedOrigins,
+  allowDevOrigins: config.allowDevOrigins,
+  trustProxy: config.trustProxy,
 });
-const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
-  console.log(`HTTP API on http://localhost:${info.port}`);
+const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
+  console.log(`HTTP API on http://${config.host}:${info.port}`);
 });
 server.on("error", (err) => {
   console.error(`HTTP server error (is port ${config.port} already in use?):`, err.message);
   process.exit(1);
 });
 
-// Stop signal (b): sweep for live periods that have ended.
-setInterval(() => {
+// Stop signal (b), friend-message expiry: every 5 s. Old sessions: every 10 minutes.
+const fastSweep = setInterval(() => {
   for (const session of allSessions()) {
     expireIfEnded(session);
     currentFriendMessage(session); // drops friend messages older than 10 minutes
   }
 }, 5_000);
+const slowSweep = setInterval(() => sweepExpiredSessions(), 10 * 60_000);
 
-async function shutdown(): Promise<void> {
-  await bot.stop();
+let stopping = false;
+async function shutdown(signal: string): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal}: shutting down`);
+  clearInterval(fastSweep);
+  clearInterval(slowSweep);
+  const force = setTimeout(() => process.exit(0), 5_000); // never hang
+  force.unref();
+  server.close();
+  try {
+    await bot.stop();
+  } catch {
+    // ignore
+  }
   process.exit(0);
 }
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
 await bot.start({
   allowed_updates: ["message", "edited_message"],

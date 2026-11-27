@@ -1,14 +1,14 @@
 {
-  "package_id": "com.example.evenhubminimal",
+  "package_id": "com.wya.glasses",
   "edition": "202601",
-  "name": "Even Hub Minimal",
+  "name": "Wya",
   "version": "0.1.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
     {
       "name": "network",
-      "desc": "Fetches your friend's shared location from the Wya server.",
+      "desc": "Talks to the Wya server to see where your friend is and send your replies.",
       "whitelist": [
         "http://localhost:8787"
       ]
