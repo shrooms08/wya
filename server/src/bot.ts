@@ -9,6 +9,7 @@ import {
   markStopped,
   pairFriend,
   recordFix,
+  recordFriendMessage,
   unpairFriend,
   type Session,
 } from "./sessions.js";
@@ -16,6 +17,12 @@ import {
 const UNPAIRED_REPLY =
   "I do not know who you are sharing with yet. Open the link you were sent and tap Start, " +
   "then share your live location again.";
+
+/** Acknowledge friend text at most once per minute; hint about other content once per 10 min. */
+const ACK_COOLDOWN_MS = 60 * 1000;
+const OTHER_CONTENT_COOLDOWN_MS = 10 * 60 * 1000;
+const lastAckAt = new Map<string, number>();
+const lastOtherHintAt = new Map<string, number>();
 
 /** Reply to an unpaired chat at most once per this window. */
 const UNPAIRED_REPLY_COOLDOWN_MS = 10 * 60 * 1000;
@@ -53,6 +60,8 @@ export function createBot(token: string): Bot {
   dm.command("stop", onStop);
   dm.on("message:location", onNewLocation);
   dm.on("edited_message:location", onEditedLocation);
+  dm.on("message:text", onFriendText);
+  dm.on("message", onOtherContent); // photos, stickers, voice, files, ...
 
   // One bad update must never crash the process.
   bot.catch((err) => {
@@ -90,6 +99,38 @@ async function onStop(ctx: Context): Promise<void> {
   unpairFriend(session);
   console.log(`UNPAIR ${hhmmss()} ${friendName} from session ${code}`);
   await ctx.reply(`You are unpaired. ${wearerName} can no longer see your location.`);
+}
+
+/**
+ * Plain text from the paired friend: shown on the wearer's glasses for up to 10 minutes.
+ * Kept in memory only and never logged (only its length is).
+ */
+async function onFriendText(ctx: Context): Promise<void> {
+  const msg = ctx.message;
+  if (!msg?.text) return;
+  if (msg.entities?.some((e) => e.type === "bot_command" && e.offset === 0)) return; // unknown command
+  const session = getSessionByFriendChat(msg.chat.id);
+  if (!session) return;
+  const at = msg.date * 1000;
+  if (!recordFriendMessage(session, msg.text, at, msg.message_id)) return;
+  console.log(`MSG ${hhmmss(at)} ${session.friendName}: text (${session.lastFriendMessage?.text.length ?? 0} chars)`);
+  const now = Date.now();
+  if (now - (lastAckAt.get(session.code) ?? 0) >= ACK_COOLDOWN_MS) {
+    lastAckAt.set(session.code, now);
+    await ctx.reply(`Shown on ${session.wearerName}'s glasses.`);
+  }
+}
+
+/** Anything else from the paired friend (photo, sticker, voice, file...): a hint, at most once per 10 min. */
+async function onOtherContent(ctx: Context): Promise<void> {
+  const msg = ctx.message;
+  if (!msg) return;
+  const session = getSessionByFriendChat(msg.chat.id);
+  if (!session) return;
+  const now = Date.now();
+  if (now - (lastOtherHintAt.get(session.code) ?? 0) < OTHER_CONTENT_COOLDOWN_MS) return;
+  lastOtherHintAt.set(session.code, now);
+  await ctx.reply("Only text and live location reach the glasses.");
 }
 
 /** Unpaired chat sent a NEW location message: hint at most once per 10 minutes. Logs nothing. */

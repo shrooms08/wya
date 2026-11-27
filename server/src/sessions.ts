@@ -56,7 +56,22 @@ export interface Session {
   stopped: boolean;
   /** Telegram time of the latest update, even a held weak or expired one (ms). Memory only. */
   lastHeardAt: number | null;
+  /** Latest plain text from the friend. Memory only, never persisted; expires after 10 min. */
+  lastFriendMessage: FriendMessage | null;
+  /** Name of the friend who sent /stop, until someone pairs again (status "friend_left"). Memory only. */
+  leftFriendName: string | null;
 }
+
+export interface FriendMessage {
+  text: string;
+  /** Telegram date of the message (ms). */
+  at: number;
+  messageId: number;
+}
+
+/** Friend messages are shown for at most this long after they were sent. */
+export const FRIEND_MESSAGE_TTL_MS = 10 * 60 * 1000;
+export const FRIEND_MESSAGE_MAX_CHARS = 80;
 
 export type Status =
   | "unknown_code"
@@ -64,7 +79,8 @@ export type Status =
   | "waiting_for_location"
   | "live"
   | "stale"
-  | "stopped";
+  | "stopped"
+  | "friend_left";
 
 const sessionsByCode = new Map<string, Session>();
 const codeByFriendChat = new Map<number, string>();
@@ -80,6 +96,8 @@ function blankSession(code: string, wearerName: string): Session {
     location: null,
     stopped: false,
     lastHeardAt: null,
+    lastFriendMessage: null,
+    leftFriendName: null,
   };
 }
 
@@ -170,6 +188,7 @@ function detachFriend(session: Session): void {
   session.friendChatId = null;
   session.friendName = null;
   session.pairedAt = null;
+  session.lastFriendMessage = null;
   clearLocation(session);
 }
 
@@ -181,14 +200,38 @@ export function pairFriend(session: Session, chatId: number, friendName: string)
   session.friendChatId = chatId;
   session.friendName = friendName;
   session.pairedAt = Date.now();
+  session.leftFriendName = null;
   codeByFriendChat.set(chatId, session.code);
   persist();
 }
 
 /** Remove a pairing from memory and from the file, and clear any stored location. */
 export function unpairFriend(session: Session): void {
+  const name = session.friendName;
   detachFriend(session);
+  session.leftFriendName = name ?? "Friend"; // status "friend_left" until someone pairs again
   persist();
+}
+
+/** Normalise friend text for the glasses: trimmed, whitespace collapsed, max 80 chars with an ellipsis. */
+export function cleanFriendText(text: string): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length <= FRIEND_MESSAGE_MAX_CHARS ? t : `${t.slice(0, FRIEND_MESSAGE_MAX_CHARS - 1).trimEnd()}…`;
+}
+
+/** Keep the friend's latest text (memory only). Returns false if it was empty after cleaning. */
+export function recordFriendMessage(session: Session, text: string, at: number, messageId: number): boolean {
+  const clean = cleanFriendText(text);
+  if (!clean) return false;
+  session.lastFriendMessage = { text: clean, at, messageId };
+  return true;
+}
+
+/** The friend's message if still within its 10 minutes; drops it otherwise. */
+export function currentFriendMessage(session: Session, now = Date.now()): FriendMessage | null {
+  const m = session.lastFriendMessage;
+  if (m && now - m.at > FRIEND_MESSAGE_TTL_MS) session.lastFriendMessage = null;
+  return session.lastFriendMessage;
 }
 
 /** Stop sharing: wipe coordinates, keep only the "stopped" status (and the last update time). */
@@ -265,7 +308,7 @@ export function secondsSince(ms: number | null, now = Date.now()): number | null
 
 export function statusOf(session: Session | undefined, now = Date.now()): Status {
   if (!session) return "unknown_code";
-  if (session.friendChatId === null) return "waiting_for_friend";
+  if (session.friendChatId === null) return session.leftFriendName ? "friend_left" : "waiting_for_friend";
   if (session.stopped) return "stopped";
   if (!session.location) return "waiting_for_location";
   const age = secondsSince(session.lastHeardAt, now) ?? 0;

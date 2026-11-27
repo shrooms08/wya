@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ServerState, Snapshot } from './api'
 import { angleDiff } from './direction'
 import { destinationPoint } from './geo'
-import { bucket5, computeScreen, toFrame, type Screen } from './screens'
+import { ASK_HINT, bucket5, computeScreen, toFrame, updatedText, type Screen } from './screens'
 
 const T0 = Date.parse('2026-11-26T12:00:00Z')
 const friend = { lat: 52.52, lon: 13.405 }
@@ -37,24 +37,28 @@ describe('computeScreen: plain screens (unchanged from Phase 2)', () => {
       kind: 'plain',
       title: 'WYA',
       body: 'No connection',
+      interaction: 'none',
     })
   })
   it('server states without a position', () => {
     const s = (status: ServerState['status']) => computeScreen({ ...base, snapshot: snap({ status }), wearer: north150 })
     expect(s('unknown_code')).toMatchObject({ title: 'WYA', body: 'Code not found' })
     expect(s('waiting_for_friend')).toMatchObject({ title: 'WYA', body: 'Send your link\nCode DEMO01' })
-    expect(s('waiting_for_location')).toMatchObject({ title: 'ADA', body: 'Paired. Waiting for location' })
-    expect(s('stopped')).toMatchObject({ title: 'ADA stopped sharing', body: '' })
+    expect(s('waiting_for_location')).toMatchObject({ title: 'ADA', body: `Paired. Waiting for location\n${ASK_HINT}`, interaction: 'ask' })
+    expect(s('stopped')).toMatchObject({ title: 'ADA stopped sharing', body: ASK_HINT, interaction: 'ask' })
+    expect(s('friend_left')).toMatchObject({ title: 'ADA left', body: 'Send your link again', interaction: 'none' })
+    expect(s('unknown_code').interaction).toBe('none')
   })
   it('asks for the wearer position', () => {
     expect(computeScreen({ ...base, snapshot: snap({}), wearer: null })).toMatchObject({ kind: 'plain', body: 'Set your position' })
   })
   it('close: no arrow, even with a heading', () => {
     const near = destinationPoint(friend, 90, 20)
-    expect(computeScreen({ ...base, heading: 0, snapshot: snap({}), wearer: near })).toEqual({
+    expect(computeScreen({ ...base, heading: 0, snapshot: snap({}), wearer: near })).toMatchObject({
       kind: 'plain',
       title: 'ADA is close',
       body: 'Look around · 20 m',
+      interaction: 'reply',
     })
   })
 })
@@ -73,10 +77,11 @@ describe('computeScreen: arrow screens', () => {
     if (screen.kind === 'arrow') expect(Math.abs(angleDiff(screen.relAngle ?? NaN, 0))).toBeLessThan(1e-3) // ahead (0/360)
   })
   it('live, no heading: Start walking, no relative angle', () => {
-    expect(computeScreen({ ...base, snapshot: snap({}), wearer: north150 })).toEqual({
+    expect(computeScreen({ ...base, snapshot: snap({}), wearer: north150 })).toMatchObject({
       kind: 'arrow',
       relAngle: null,
       lines: ['ADA', '150 m', 'Start walking'],
+      interaction: 'reply',
     })
   })
   it('stale keeps the arrow when the heading is known', () => {
@@ -89,6 +94,37 @@ describe('computeScreen: arrow screens', () => {
     expect(screen).toMatchObject({ kind: 'arrow', lines: ['ADA', '1.2 km', 'last seen 3 min ago'] })
     if (screen.kind === 'arrow') expect(screen.relAngle).toBeCloseTo(180, 3)
   })
+})
+
+describe('computeScreen: interactions', () => {
+  it('live screens offer replies and carry the distance', () => {
+    const screen = computeScreen({ ...base, heading: 90, snapshot: snap({}), wearer: north150 })
+    expect(screen.interaction).toBe('reply')
+    expect(screen.meters).toBeCloseTo(150, 0)
+  })
+  it('stale up to 5 minutes still offers replies', () => {
+    const screen = computeScreen({ ...base, heading: 0, snapshot: snap({ status: 'stale', lastHeardAt: new Date(T0 - 299_000).toISOString() }), wearer: north150 })
+    expect(screen).toMatchObject({ interaction: 'reply', lines: ['ADA', '150 m', 'last seen 4 min ago'] })
+  })
+  it('stale over 5 minutes asks where they are', () => {
+    const screen = computeScreen({ ...base, heading: 0, snapshot: snap({ status: 'stale', lastHeardAt: new Date(T0 - 301_000).toISOString() }), wearer: north150 })
+    expect(screen).toMatchObject({ interaction: 'ask', lines: ['ADA', '150 m', `last seen 5 min ago\n${ASK_HINT}`] })
+  })
+  it('a live friend without a wearer position still offers replies', () => {
+    expect(computeScreen({ ...base, snapshot: snap({}), wearer: null })).toMatchObject({ interaction: 'reply', meters: null })
+  })
+})
+
+describe('updatedText', () => {
+  it.each([
+    [0, 'updated just now'],
+    [9.9, 'updated just now'],
+    [10, 'updated 10 s ago'],
+    [14, 'updated 10 s ago'],
+    [89, 'updated 85 s ago'],
+    [90, 'updated 1 min ago'],
+    [150, 'updated 2 min ago'],
+  ])('%s s -> %s', (s, text) => expect(updatedText(s)).toBe(text))
 })
 
 describe('toFrame', () => {

@@ -57,7 +57,7 @@ export const ARROW_IMAGE_BOX: Box = { id: 4, name: 'arrow', x: 24, y: 84, w: ARR
 const ARROW_TEXT: Box[] = [
   { id: 1, name: 'line1', x: 192, y: 92, w: 360, h: 36 },
   { id: 2, name: 'line2', x: 192, y: 128, w: 360, h: 36 },
-  { id: 3, name: 'line3', x: 192, y: 164, w: 360, h: 36 },
+  { id: 3, name: 'line3', x: 192, y: 164, w: 360, h: 72 }, // two lines when it carries the "ask" hint
 ]
 
 /** Empty content may be rejected; a space renders as blank. */

@@ -2,52 +2,94 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@evenrealities/even_hub_sdk', () => ({ AppLocationAccuracy: { Low: 'low', Medium: 'medium', High: 'high' } }))
 
-import { destinationPoint } from './geo'
+import { destinationPoint, type LatLon } from './geo'
 import { HEADING_TTL_MS, HeadingTracker } from './heading'
 
 const start = { lat: 52.52, lon: 13.405 }
-const walk = (bearing: number, meters: number) => destinationPoint(start, bearing, meters)
+
+/** Walk from `from` on `bearing`: one position every `dtS` seconds, `stepM` metres apart. */
+function walk(h: HeadingTracker, from: LatLon, bearing: number, steps: number, opts: { t0?: number; dtS?: number; stepM?: number; acc?: number | null } = {}) {
+  const { t0 = 0, dtS = 2, stepM = 2.8, acc = null } = opts
+  let p = from
+  let t = t0
+  h.addPosition(p, t, acc)
+  for (let i = 0; i < steps; i++) {
+    p = destinationPoint(p, bearing, stepM)
+    t += dtS * 1000
+    h.addPosition(p, t, acc)
+  }
+  return { p, t }
+}
 
 describe('HeadingTracker derivation', () => {
-  it('no heading until the wearer has moved at least 8 m', () => {
+  it('needs two consecutive agreeing segments before the first heading', () => {
     const h = new HeadingTracker()
+    // 1.4 m/s, a position every 3 s (4.2 m apart)
     h.addPosition(start, 0)
-    h.addPosition(walk(90, 5), 3_000)
-    expect(h.get(3_000)).toBeNull()
-    h.addPosition(walk(90, 9), 6_000)
-    const got = h.get(6_000)
-    expect(got?.source).toBe('derived')
-    expect(got?.deg).toBeCloseTo(90, 0)
+    h.addPosition(destinationPoint(start, 90, 4.2), 3_000)
+    h.addPosition(destinationPoint(start, 90, 8.4), 6_000) // first segment (8.4 m): candidate only
+    expect(h.get(6_000)).toBeNull()
+    h.addPosition(destinationPoint(start, 90, 12.6), 9_000) // second segment agrees
+    expect(h.get(9_000)?.deg).toBeCloseTo(90, 0)
+    expect(h.get(9_000)?.source).toBe('derived')
   })
 
-  it('uses the most recent earlier position that is >= 8 m away', () => {
+  it('once a heading exists, a single segment updates it (most recent earlier point >= 8 m away)', () => {
     const h = new HeadingTracker()
-    h.addPosition(walk(0, 0), 0) // start, heading north first
-    h.addPosition(walk(0, 20), 10_000)
-    h.addPosition(destinationPoint(walk(0, 20), 90, 10), 15_000) // then 10 m east
-    expect(h.get(15_000)?.deg).toBeCloseTo(90, 0) // from the 20 m point, not from the start
-  })
-
-  it('ignores earlier positions older than 20 s', () => {
-    const h = new HeadingTracker()
-    h.addPosition(start, 0)
-    h.addPosition(walk(180, 50), 21_000)
-    expect(h.get(21_000)).toBeNull()
+    const { p: corner, t } = walk(h, start, 0, 10) // north, 28 m
+    expect(h.get(t)?.deg).toBeCloseTo(0, 0)
+    walk(h, corner, 90, 3, { t0: t }) // east 8.4 m: measured from the corner, not from the start
+    expect(h.get(t + 6_000)?.deg).toBeCloseTo(90, 0)
   })
 
   it('works across north (bearing ~ 355)', () => {
     const h = new HeadingTracker()
-    h.addPosition(start, 0)
-    h.addPosition(walk(355, 12), 8_000)
-    expect(h.get(8_000)?.deg).toBeCloseTo(355, 0)
+    const { t } = walk(h, start, 355, 8)
+    expect(h.get(t)?.deg).toBeCloseTo(355, 0)
+  })
+
+  it('positions with accuracy worse than 25 m are ignored', () => {
+    const h = new HeadingTracker()
+    const { t } = walk(h, start, 90, 10, { acc: 40 })
+    expect(h.get(t)).toBeNull()
+    const h2 = new HeadingTracker()
+    walk(h2, start, 90, 10, { acc: 10 }) // the same walk with good accuracy does give a heading
+    expect(h2.get(t)?.deg).toBeCloseTo(90, 0)
   })
 
   it('a teleport (history reset) is not read as movement', () => {
     const h = new HeadingTracker()
     h.addPosition(start, 0)
     h.resetHistory()
-    h.addPosition(walk(45, 150), 1_000)
+    h.addPosition(destinationPoint(start, 45, 150), 1_000)
     expect(h.get(1_000)).toBeNull()
+  })
+})
+
+describe('HeadingTracker: GPS jumps while standing still must not fake a heading', () => {
+  it('a 30 m jump and back within seconds (implausible speed)', () => {
+    const h = new HeadingTracker()
+    for (let t = 0; t <= 10_000; t += 1_000) h.addPosition(start, t, 5)
+    h.addPosition(destinationPoint(start, 70, 30), 11_000, 5) // 30 m/s
+    h.addPosition(start, 12_000, 5) // and back
+    h.addPosition(destinationPoint(start, 70, 30), 13_000, 5)
+    for (let t = 14_000; t <= 30_000; t += 1_000) h.addPosition(start, t, 5)
+    for (let t = 0; t <= 30_000; t += 1_000) expect(h.get(t)).toBeNull()
+  })
+
+  it('slow back-and-forth wander at walking speed: segments disagree', () => {
+    const h = new HeadingTracker()
+    const east = destinationPoint(start, 90, 10)
+    for (let i = 0; i < 8; i++) h.addPosition(i % 2 ? east : start, i * 5_000, 8) // 2 m/s, alternating
+    for (let t = 0; t <= 40_000; t += 1_000) expect(h.get(t)).toBeNull()
+  })
+
+  it('a single weak-accuracy jump among good fixes', () => {
+    const h = new HeadingTracker()
+    for (let t = 0; t <= 6_000; t += 1_000) h.addPosition(start, t, 6)
+    h.addPosition(destinationPoint(start, 200, 40), 7_000, 60) // weak fix: ignored
+    for (let t = 8_000; t <= 20_000; t += 1_000) h.addPosition(start, t, 6)
+    expect(h.get(20_000)).toBeNull()
   })
 })
 
@@ -66,7 +108,7 @@ describe('HeadingTracker sources', () => {
     const h = new HeadingTracker()
     h.addPosition(start, 0)
     h.setSimulated(-90, 5_000)
-    h.addPosition(walk(0, 10), 5_000) // derived 0 deg at the same moment
+    h.addPosition(destinationPoint(start, 0, 10), 5_000)
     expect(h.get(5_000)).toMatchObject({ deg: 270, source: 'simulated' })
   })
 })
@@ -74,21 +116,15 @@ describe('HeadingTracker sources', () => {
 describe('HeadingTracker expiry', () => {
   it('expires 20 s after the last movement', () => {
     const h = new HeadingTracker()
-    h.addPosition(start, 0)
-    h.addPosition(walk(90, 10), 2_000)
-    expect(h.get(2_000 + HEADING_TTL_MS)).not.toBeNull()
-    expect(h.get(2_000 + HEADING_TTL_MS + 1)).toBeNull()
+    const { t } = walk(h, start, 90, 8)
+    expect(h.get(t + HEADING_TTL_MS)).not.toBeNull()
+    expect(h.get(t + HEADING_TTL_MS + 1)).toBeNull()
   })
 
   it('keeps living while the wearer keeps moving', () => {
     const h = new HeadingTracker()
-    let p = start
-    h.addPosition(p, 0)
-    for (let t = 1; t <= 60; t++) {
-      p = destinationPoint(p, 90, 1.4) // walking pace
-      h.addPosition(p, t * 1000)
-    }
-    expect(h.get(60_000 + 19_000)?.deg).toBeCloseTo(90, 0)
-    expect(h.get(60_000 + 21_000)).toBeNull()
+    const { t } = walk(h, start, 90, 60, { dtS: 1, stepM: 1.4 })
+    expect(h.get(t + 19_000)?.deg).toBeCloseTo(90, 0)
+    expect(h.get(t + 21_000)).toBeNull()
   })
 })

@@ -29,3 +29,20 @@ Nothing. The project starts from the official [evenhub-templates/minimal](https:
   - `pulse`: `turn`, plus a band of light running tail to tip (4 sends) every 3 s while the direction is steady, about 80 sends per minute when walking straight.
 - All display writes share one queue: never two at once, text first, and a newer direction cancels an unfinished animation.
 - Pulse mode is verified in the simulator only. It needs a hardware check of Bluetooth load and smoothness before use; `turn` is the safe default.
+
+## Read and write
+
+One press or one gesture does the common thing; the wearer never types.
+
+| Screen | Press | Long press | Swipe up / down | Double press |
+|---|---|---|---|---|
+| Live, weak signal, stale up to 5 min, close | Open the reply menu | Send the top reply at once | Down: show the friend's last message again (if under 10 min old) | Exit the app |
+| Reply menu | Send the selected reply | Send the selected reply | Move the selection | Close the menu (does not exit) |
+| Friend's message (shown 10 s) | Open the reply menu | Send the top reply | — | Close the message |
+| Waiting for location, stopped, stale over 5 min ("Press to ask where they are") | Ask "Where are you?" | Ask "Where are you?" | Down: last message again | Exit the app |
+| Sent / Not sent / Wait a moment (2 s) | — | — | — | Close it |
+| Friend left, no connection, code not found, waiting for friend | — | — | — | Exit the app |
+
+**Smart default.** The menu order and the long-press reply follow the distance: 30 m or more puts "On my way" first (then "Where exactly?", "I can see you"); under 30 m puts "I can see you" first (then "Where exactly?", "On my way"). The menu closes by itself after 8 seconds without input. Replies are fixed presets (no free text) and the server allows at most one every 2 seconds and 20 per minute.
+
+**The friend's side.** Only two things reach the glasses: their **live location** and their **plain text messages** (trimmed to 80 characters, shown for 10 seconds and kept for 10 minutes, never stored on disk). The bot confirms "Shown on <wearer>'s glasses." at most once a minute. Photos, stickers, voice notes and files do not reach the glasses; the bot says so at most once every 10 minutes. After the friend sends /stop the glasses show "<name> left" until someone pairs again.

@@ -1,4 +1,5 @@
 import type { Snapshot } from './api'
+import { REPLY_TEXT, type ReplyAttempt } from './interaction'
 import type { ArrowSteps } from './direction'
 import { destinationPoint, formatDistance, haversineMeters, initialBearingDeg, type LatLon } from './geo'
 import { getHeading, noteTeleport, setSimulatedHeading, type Heading } from './heading'
@@ -39,6 +40,10 @@ export interface PanelView {
   connected: boolean
   frame: Frame
   readout: Readout
+  /** Friend's last message, if under 10 minutes old. */
+  message: { text: string; ageMs: number } | null
+  /** Last reply attempts, newest first. */
+  attempts: readonly ReplyAttempt[]
 }
 
 let getFriend: () => LatLon | null = () => null
@@ -142,7 +147,16 @@ export function initPanel(code: string, friend: () => LatLon | null): void {
   setWalking(false)
 }
 
-export function updatePanel({ snapshot, connected, frame, readout }: PanelView): void {
+const RESULT_LABEL = { sending: 'sending…', sent: 'sent', rate_limited: 'too fast (wait a moment)', failed: 'not sent' }
+
+export function updatePanel({ snapshot, connected, frame, readout, message, attempts }: PanelView): void {
+  $('message').textContent = message ? `“${message.text}” · ${Math.round(message.ageMs / 60000)} min ago` : '—'
+  $('replies').textContent = attempts.length
+    ? attempts
+        .map((a) => `${new Date(a.at).toTimeString().slice(0, 8)}  ${REPLY_TEXT[a.key]}: ${RESULT_LABEL[a.result]}`)
+        .join('\n')
+    : 'none yet'
+
   const s = snapshot?.state
   $('server').textContent = connected ? (snapshot ? 'connected' : 'connecting…') : 'no connection (retrying)'
   $('friend').textContent = s?.friendName ?? '—'

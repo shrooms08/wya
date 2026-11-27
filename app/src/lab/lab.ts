@@ -12,6 +12,8 @@ import {
   ImageContainerProperty,
   ImageRawDataUpdate,
   ImuReportPace,
+  ListContainerProperty,
+  ListItemContainerProperty,
   OsEventTypeList,
   RebuildPageContainer,
   TextContainerProperty,
@@ -307,6 +309,32 @@ async function labScenes(ctl: string) {
   }, 300)
 }
 
+/** Native list: which events arrive for swipe / press / double press / long press? */
+async function labList(bridge: EvenAppBridge) {
+  const list = new ListContainerProperty({
+    containerID: 2,
+    containerName: 'menu',
+    xPosition: 24,
+    yPosition: 100,
+    width: 400,
+    height: 150,
+    borderWidth: 0,
+    paddingLength: 4,
+    isEventCapture: 1,
+    itemContainer: new ListItemContainerProperty({ itemCount: 3, itemWidth: 380, isItemSelectBorderEn: 1, itemName: ['On my way', 'Where exactly?', 'I can see you'] }),
+  })
+  const title = text(1, 'REPLY TO TUNDE', 40, 50, 0)
+  const containerTotalNum = 2
+  const created = await bridge.createStartUpPageContainer(new CreateStartUpPageContainer({ containerTotalNum, textObject: [title], listObject: [list] }))
+  const ok = created === 0 || (await bridge.rebuildPageContainer(new RebuildPageContainer({ containerTotalNum, textObject: [title], listObject: [list] })))
+  log('list page ->', ok)
+  bridge.onEvenHubEvent((ev) => {
+    const env = ev.listEvent ? 'listEvent' : ev.sysEvent ? 'sysEvent' : ev.textEvent ? 'textEvent' : 'other'
+    log('EVENT', env, { list: ev.listEvent, sys: ev.sysEvent, raw: ev.jsonData })
+  })
+  await wait(60000)
+}
+
 export async function runLab(name: string): Promise<void> {
   if (name === 'scenes') return labScenes(new URLSearchParams(location.search).get('ctl') ?? 'http://localhost:8788')
   document.body.innerHTML = '<pre id="lab" style="color:#7CFC9A;padding:16px;white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace"></pre>'
@@ -321,6 +349,7 @@ export async function runLab(name: string): Promise<void> {
     else if (name === 'arrows') await labArrows(bridge)
     else if (name === 'images') await labImages(bridge)
     else if (name === 'imgfmt') await labImageFormats(bridge)
+    else if (name === 'list') await labList(bridge)
     else log('unknown lab')
   } catch (e) {
     log('lab threw:', String(e))

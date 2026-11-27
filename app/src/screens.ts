@@ -11,9 +11,31 @@ import type { ArrowRender } from './settings'
  * - arrow: three text lines next to a direction arrow. relAngle is where the friend is
  *   relative to the wearer's heading (0 ahead, 90 right), or null when there is no heading.
  */
-export type Screen =
+export type Screen = (
   | { kind: 'plain'; title: string; body: string }
   | { kind: 'arrow'; relAngle: number | null; lines: [string, string, string] }
+) & {
+  /**
+   * What press / long press do here: "reply" (friend live or recently live: reply menu /
+   * top reply), "ask" (no live location: ask where they are), or "none".
+   */
+  interaction?: Interaction
+  /** Distance to the friend in metres, when known (orders the reply menu). */
+  meters?: number | null
+}
+
+export type Interaction = 'reply' | 'ask' | 'none'
+
+/** Stale for longer than this counts as "no live location": press asks where they are. */
+export const STALE_ASK_AFTER_S = 5 * 60
+export const ASK_HINT = 'Press to ask where they are'
+
+/** "updated just now" / "updated 15 s ago" (5 s buckets) / "updated 2 min ago". */
+export function updatedText(seconds: number): string {
+  if (seconds < 10) return 'updated just now'
+  if (seconds < 90) return `updated ${bucket5(seconds)} s ago`
+  return `updated ${Math.floor(seconds / 60)} min ago`
+}
 
 export interface ScreenInput {
   /** Latest successful poll, or null if none yet. */
@@ -44,7 +66,12 @@ export function bucket5(seconds: number): number {
   return Math.floor(seconds / 5) * 5
 }
 
-const plain = (title: string, body: string): Screen => ({ kind: 'plain', title, body })
+const plain = (title: string, body: string, interaction: Interaction = 'none'): Screen => ({
+  kind: 'plain',
+  title,
+  body,
+  interaction,
+})
 
 export function computeScreen({ snapshot, connected, wearer, heading, code, nowLocal }: ScreenInput): Screen {
   if (!snapshot) return plain('WYA', connected ? 'Connecting' : 'No connection')
@@ -58,30 +85,37 @@ export function computeScreen({ snapshot, connected, wearer, heading, code, nowL
     case 'waiting_for_friend':
       return plain('WYA', `Send your link\nCode ${code}`)
     case 'waiting_for_location':
-      return plain(name, 'Paired. Waiting for location')
+      return plain(name, `Paired. Waiting for location\n${ASK_HINT}`, 'ask')
     case 'stopped':
-      return plain(`${name} stopped sharing`, '')
+      return plain(`${name} stopped sharing`, ASK_HINT, 'ask')
+    case 'friend_left':
+      return plain(`${name} left`, 'Send your link again')
   }
 
   const friend = friendPosition(snapshot)
-  if (!friend) return plain(name, 'Paired. Waiting for location')
-  if (!wearer) return plain(name, 'Set your position')
+  if (!friend) return plain(name, `Paired. Waiting for location\n${ASK_HINT}`, 'ask')
+  if (!wearer) return { ...plain(name, 'Set your position', 'reply'), meters: null }
 
   const meters = haversineMeters(wearer, friend)
   const distance = formatDistance(meters)
   const relAngle = heading === null ? null : relativeAngle(initialBearingDeg(wearer, friend), heading)
 
   if (s.status === 'stale') {
-    const minutes = Math.max(1, Math.floor((ageSeconds(snapshot, s.lastHeardAt, nowLocal) ?? 0) / 60))
-    return { kind: 'arrow', relAngle, lines: [name, distance, `last seen ${minutes} min ago`] }
+    const silent = ageSeconds(snapshot, s.lastHeardAt, nowLocal) ?? 0
+    const lastSeen = `last seen ${Math.max(1, Math.floor(silent / 60))} min ago`
+    if (silent > STALE_ASK_AFTER_S) {
+      return { kind: 'arrow', relAngle, lines: [name, distance, `${lastSeen}\n${ASK_HINT}`], interaction: 'ask', meters }
+    }
+    return { kind: 'arrow', relAngle, lines: [name, distance, lastSeen], interaction: 'reply', meters }
   }
-  if (meters < CLOSE_METERS) return plain(`${name} is close`, `Look around${SEP}${distance}`)
+  if (meters < CLOSE_METERS) return { ...plain(`${name} is close`, `Look around${SEP}${distance}`, 'reply'), meters }
 
   const weak = s.signal === 'weak'
-  if (relAngle === null) return { kind: 'arrow', relAngle, lines: [name, weak ? `about ${distance}` : distance, 'Start walking'] }
-  if (weak) return { kind: 'arrow', relAngle, lines: [name, `about ${distance}`, 'weak signal'] }
-  const age = bucket5(ageSeconds(snapshot, s.positionAt, nowLocal) ?? 0)
-  return { kind: 'arrow', relAngle, lines: [name, distance, `updated ${age} s ago`] }
+  const live = { interaction: 'reply' as const, meters }
+  if (relAngle === null) return { kind: 'arrow', relAngle, lines: [name, weak ? `about ${distance}` : distance, 'Start walking'], ...live }
+  if (weak) return { kind: 'arrow', relAngle, lines: [name, `about ${distance}`, 'weak signal'], ...live }
+  const age = ageSeconds(snapshot, s.positionAt, nowLocal) ?? 0
+  return { kind: 'arrow', relAngle, lines: [name, distance, updatedText(age)], ...live }
 }
 
 /** What the glasses actually show: a layout, its texts, and (arrow layout) one image. */

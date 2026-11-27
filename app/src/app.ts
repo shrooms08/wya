@@ -1,15 +1,26 @@
 import { OsEventTypeList, waitForEvenAppBridge } from '@evenrealities/even_hub_sdk'
-import { fetchState, type Snapshot } from './api'
+import { ageSeconds, fetchState, postReply, type Snapshot } from './api'
 import { preloadArrowImages } from './arrows'
 import { API_BASE, POLL_INTERVAL_MS, SESSION_CODE } from './config'
 import { quantize, type ArrowSteps } from './direction'
 import { GlassesDisplay } from './display'
 import { initialBearingDeg } from './geo'
+import { InteractionController, type Gesture } from './interaction'
+import { displayName } from './name'
 import { getHeading, initHeading, subscribe as subscribeHeading } from './heading'
 import { fillInputs, initPanel, updatePanel, type Readout } from './panel'
 import { attachBridge, getPosition, getSimulatedPosition, restoreSource, subscribe as subscribePosition } from './position'
 import { computeScreen, friendPosition, toFrame, type Frame } from './screens'
 import { getSettings, subscribe as subscribeSettings } from './settings'
+
+/** Glasses events -> gestures (press, double press, swipe up/down, long press). */
+const GESTURES: Partial<Record<OsEventTypeList, Gesture>> = {
+  [OsEventTypeList.CLICK_EVENT]: 'press',
+  [OsEventTypeList.DOUBLE_CLICK_EVENT]: 'double',
+  [OsEventTypeList.SCROLL_TOP_EVENT]: 'up',
+  [OsEventTypeList.SCROLL_BOTTOM_EVENT]: 'down',
+  [OsEventTypeList.LONG_PRESS_EVENT]: 'long',
+}
 
 export interface AppOptions {
   /** Override the server (dev checks against a mock). */
@@ -23,12 +34,32 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
   let display: GlassesDisplay | null = null
   // Arrow sector with hysteresis; reset when the step count changes or there is no direction.
   let arrow: { steps: ArrowSteps; sector: number } | null = null
+  const SHOWN_KEY = 'wya.shownMessageId'
+  const interaction = new InteractionController({
+    send: (key) => postReply(SESSION_CODE, key, apiBase),
+    onChange: () => render(),
+    loadShownId: () => {
+      try {
+        const v = Number(localStorage.getItem(SHOWN_KEY))
+        return Number.isFinite(v) && v > 0 ? v : null
+      } catch {
+        return null
+      }
+    },
+    saveShownId: (id) => {
+      try {
+        localStorage.setItem(SHOWN_KEY, String(id))
+      } catch {
+        // ignore
+      }
+    },
+  })
 
   function frameNow(): { frame: Frame; readout: Readout } {
     const { arrowSteps, arrowRender, arrowAnim } = getSettings()
     const wearer = getPosition()
     const heading = getHeading()
-    const screen = computeScreen({
+    const main = computeScreen({
       snapshot,
       connected,
       wearer,
@@ -36,6 +67,13 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
       code: SESSION_CODE,
       nowLocal: Date.now(),
     })
+    // Temporary screens (reply menu, sent, friend message) replace the main screen; no arrow.
+    interaction.setMain({ interaction: main.interaction ?? 'none', meters: main.meters ?? null, name: displayName(snapshot?.state.friendName) })
+    const msg = snapshot?.state.friendMessage
+    interaction.offerMessage(
+      msg && snapshot ? { id: msg.id, text: msg.text, ageMs: (ageSeconds(snapshot, msg.at) ?? Infinity) * 1000 } : null,
+    )
+    const screen = interaction.screen() ?? main
     const steps: ArrowSteps = arrowRender === 'text' ? 8 : arrowSteps // text mode has 8 arrows
     if (screen.kind === 'arrow' && screen.relAngle !== null) {
       const previous = arrow && arrow.steps === steps ? arrow.sector : null
@@ -59,7 +97,7 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
     const { frame, readout } = frameNow()
     const { arrowStyle, arrowAnim } = getSettings()
     display?.show(frame, { style: arrowStyle, anim: arrowAnim }) // only changes are sent
-    updatePanel({ snapshot, connected, frame, readout })
+    updatePanel({ snapshot, connected, frame, readout, message: interaction.message, attempts: interaction.attempts })
   }
 
   async function poll(): Promise<void> {
@@ -108,15 +146,17 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
     const unsubscribe = bridge.onEvenHubEvent((event) => {
       const sysType = eventTypeOf(event.sysEvent)
       const textType = eventTypeOf(event.textEvent)
-      // Double press exits, whichever envelope it arrives in.
-      if (sysType === OsEventTypeList.DOUBLE_CLICK_EVENT || textType === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-        void bridge.shutDownPageContainer(1)
-        return
-      }
-      // Single press: intentionally does nothing for now.
+      const type = sysType ?? textType
       if (sysType === OsEventTypeList.SYSTEM_EXIT_EVENT || sysType === OsEventTypeList.ABNORMAL_EXIT_EVENT) {
         unsubscribe()
+        return
       }
+      // Long-press release, foreground and IMU events map to nothing.
+      const gesture = type === null ? undefined : GESTURES[type]
+      if (import.meta.env.DEV) console.debug(`gesture ${gesture ?? `(none for event ${type})`}`)
+      if (!gesture) return
+      // Double press exits from the main screens; on menu/message/result screens it closes them.
+      if (interaction.gesture(gesture) === 'exit') void bridge.shutDownPageContainer(1)
     })
   })
 }

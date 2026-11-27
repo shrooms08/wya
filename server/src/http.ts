@@ -1,6 +1,14 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { createSession, expireIfEnded, getSession, isGoodAccuracy, secondsSince, statusOf } from "./sessions.js";
+import {
+  createSession,
+  currentFriendMessage,
+  expireIfEnded,
+  getSession,
+  isGoodAccuracy,
+  secondsSince,
+  statusOf,
+} from "./sessions.js";
 
 function iso(ms: number | null): string | null {
   return ms === null ? null : new Date(ms).toISOString();
@@ -8,11 +16,27 @@ function iso(ms: number | null): string | null {
 
 /** Preset replies. Free text is never accepted. */
 const REPLIES = {
-  where_are_you: "Where are you?",
+  where_are_you: "Where are you? Share your live location: paperclip, Location, Share My Live Location.",
   on_my_way: "On my way",
   where_exactly: "Where exactly?",
   i_see_you: "I can see you",
 } as const;
+
+/** Reply rate limit per session: at most one every 2 s and 20 per minute. Memory only. */
+const REPLY_MIN_GAP_MS = 2000;
+const REPLY_MAX_PER_MINUTE = 20;
+const replyTimes = new Map<string, number[]>();
+
+/** Returns seconds to wait if over the limit, else records this reply and returns 0. */
+function replyRateLimit(code: string, now = Date.now()): number {
+  const times = (replyTimes.get(code) ?? []).filter((t) => now - t < 60_000);
+  const last = times[times.length - 1];
+  if (last !== undefined && now - last < REPLY_MIN_GAP_MS) return Math.ceil((REPLY_MIN_GAP_MS - (now - last)) / 1000);
+  if (times.length >= REPLY_MAX_PER_MINUTE) return Math.ceil((60_000 - (now - times[0])) / 1000);
+  times.push(now);
+  replyTimes.set(code, times);
+  return 0;
+}
 
 export interface HttpDeps {
   friendLink: (code: string) => string;
@@ -52,9 +76,11 @@ export function createHttpApp({ friendLink, sendToFriend }: HttpDeps): Hono {
     const status = statusOf(session, now);
     const loc = status === "live" || status === "stale" ? session?.location ?? null : null;
     const lastHeardAt = session?.lastHeardAt ?? null;
+    const message = session && session.friendChatId !== null ? currentFriendMessage(session, now) : null;
     return c.json({
       paired: session?.friendChatId != null,
-      friendName: session?.friendName ?? null,
+      // While "friend_left", the name of the friend who left.
+      friendName: (status === "friend_left" ? session?.leftFriendName : session?.friendName) ?? null,
       status,
       lat: loc?.lat ?? null,
       lon: loc?.lon ?? null,
@@ -71,6 +97,8 @@ export function createHttpApp({ friendLink, sendToFriend }: HttpDeps): Hono {
       // Kept for compatibility: same as lastHeardAt.
       updatedAt: iso(lastHeardAt),
       secondsSinceUpdate: secondsSince(lastHeardAt, now),
+      /** The friend's latest text (max 80 chars), for 10 minutes after it was sent; or null. */
+      friendMessage: message ? { id: message.messageId, text: message.text, at: iso(message.at) } : null,
     });
   });
 
@@ -84,6 +112,13 @@ export function createHttpApp({ friendLink, sendToFriend }: HttpDeps): Hono {
     const session = getSession(code);
     if (!session) return c.json({ ok: false, error: "unknown_code" }, 404);
     if (session.friendChatId === null) return c.json({ ok: false, error: "not_paired" }, 409);
+    const waitSeconds = replyRateLimit(session.code);
+    if (waitSeconds > 0) {
+      return c.json(
+        { ok: false, error: "rate_limited", message: "Too many replies. Wait a moment.", retryAfterSeconds: waitSeconds },
+        429,
+      );
+    }
 
     const text = REPLIES[key as keyof typeof REPLIES];
     try {

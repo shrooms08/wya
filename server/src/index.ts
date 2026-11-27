@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { config } from "./config.js";
 import { createBot } from "./bot.js";
 import { createHttpApp } from "./http.js";
-import { allSessions, ensureDevSession, expireIfEnded, restorePairings } from "./sessions.js";
+import { allSessions, currentFriendMessage, ensureDevSession, expireIfEnded, restorePairings } from "./sessions.js";
 
 process.on("unhandledRejection", (err) => console.error("ERROR unhandled rejection:", err));
 
@@ -48,7 +48,10 @@ server.on("error", (err) => {
 
 // Stop signal (b): sweep for live periods that have ended.
 setInterval(() => {
-  for (const session of allSessions()) expireIfEnded(session);
+  for (const session of allSessions()) {
+    expireIfEnded(session);
+    currentFriendMessage(session); // drops friend messages older than 10 minutes
+  }
 }, 5_000);
 
 async function shutdown(): Promise<void> {
