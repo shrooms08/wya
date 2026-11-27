@@ -25,7 +25,7 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
   let arrow: { steps: ArrowSteps; sector: number } | null = null
 
   function frameNow(): { frame: Frame; readout: Readout } {
-    const { arrowSteps, arrowRender } = getSettings()
+    const { arrowSteps, arrowRender, arrowAnim } = getSettings()
     const wearer = getPosition()
     const heading = getHeading()
     const screen = computeScreen({
@@ -50,13 +50,15 @@ export function startApp({ apiBase = API_BASE }: AppOptions = {}): void {
       relAngle: screen.kind === 'arrow' ? screen.relAngle : null,
       sector: arrow ? `${arrow.sector}/${arrow.steps}` : null,
       imageSends: display?.imageSends ?? 0,
+      anim: arrowRender === 'image' ? arrowAnim : 'off (text render)',
     }
     return { frame: toFrame(screen, arrow?.sector ?? null, steps, arrowRender), readout }
   }
 
   function render(): void {
     const { frame, readout } = frameNow()
-    display?.show(frame) // only changes are sent
+    const { arrowStyle, arrowAnim } = getSettings()
+    display?.show(frame, { style: arrowStyle, anim: arrowAnim }) // only changes are sent
     updatePanel({ snapshot, connected, frame, readout })
   }
 

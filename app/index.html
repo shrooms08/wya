@@ -35,7 +35,7 @@
       .error { color: #F87171; font-size: 12px; min-height: 1em; margin: 0 0 8px; }
       .hint { color: #A3A3A3; font-size: 12px; margin: 8px 0 0; }
       .source { display: flex; gap: 16px; align-items: center; margin-bottom: 6px; }
-      .label { width: 56px; color: #A3A3A3; font-size: 12px; }
+      .label { width: 72px; color: #A3A3A3; font-size: 12px; }
       .mono { font-family: ui-monospace, Menlo, monospace; }
       h3 { font-size: 12px; margin: 14px 0 8px; color: #A3A3A3; font-weight: 600; }
       .wide { grid-column: 1 / -1; }
@@ -74,6 +74,17 @@
         <span class="label">Render</span>
         <label class="radio"><input type="radio" name="render" value="image" /> Image</label>
         <label class="radio"><input type="radio" name="render" value="text" /> Text</label>
+      </div>
+      <div class="source">
+        <span class="label">Style</span>
+        <label class="radio"><input type="radio" name="style" value="code" /> Code</label>
+        <label class="radio"><input type="radio" name="style" value="solid" /> Solid</label>
+      </div>
+      <div class="source">
+        <span class="label">Animation</span>
+        <label class="radio"><input type="radio" name="anim" value="off" /> Off</label>
+        <label class="radio"><input type="radio" name="anim" value="turn" /> Turn</label>
+        <label class="radio"><input type="radio" name="anim" value="pulse" /> Pulse</label>
       </div>
       <p id="readout" class="hint mono"></p>
 

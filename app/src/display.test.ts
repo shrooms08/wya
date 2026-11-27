@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Minimal stand-ins for the SDK's data classes.
 vi.mock('@evenrealities/even_hub_sdk', () => {
@@ -18,135 +18,186 @@ vi.mock('@evenrealities/even_hub_sdk', () => {
   }
 })
 
-import { GlassesDisplay } from './display'
+import { imageKey, type AnimFrame, type ArrowImage } from './arrows'
+import { GlassesDisplay, type AnimMode } from './display'
 import type { Frame } from './screens'
 
-function deferred<T>() {
-  let resolve!: (v: T) => void
-  const promise = new Promise<T>((r) => (resolve = r))
-  return { promise, resolve }
+// Every image key the generator produces, mapped to a one-byte payload naming it.
+const KEYS: string[] = []
+const FRAMES: AnimFrame[] = ['a1', 'a2', 'full', 'p1', 'p2', 'p3']
+for (let d = 0; d < 16; d++) {
+  for (const f of FRAMES) KEYS.push(imageKey('code', d, f))
+  KEYS.push(imageKey('solid', d, 'full'))
 }
+KEYS.push(imageKey('code', 'ring', 'full'), imageKey('solid', 'ring', 'full'))
+const IMAGES = new Map(KEYS.map((k, i) => [k, [i]]))
 
-/** Fake bridge that records calls; image sends can be held open to simulate Bluetooth time. */
+/** Fake bridge: writes take time (Bluetooth), and any overlap or image-during-build is recorded. */
 function fakeBridge() {
-  const calls: string[] = []
-  let hold: ReturnType<typeof deferred<string>> | null = null
-  let creating = false
+  const log: { t: number; what: string }[] = []
+  const t0 = Date.now()
+  let busy = 0
+  let building = false
+  const write = async (what: string, ms: number) => {
+    if (busy) log.push({ t: Date.now() - t0, what: 'OVERLAP' })
+    busy++
+    await new Promise((r) => setTimeout(r, ms))
+    busy--
+    log.push({ t: Date.now() - t0, what })
+  }
   const bridge = {
     createStartUpPageContainer: vi.fn(async () => {
-      creating = true
-      calls.push('create')
-      await Promise.resolve()
-      creating = false
+      building = true
+      await write('create', 20)
+      building = false
       return 0
     }),
     rebuildPageContainer: vi.fn(async () => {
-      creating = true
-      calls.push('rebuild')
-      await Promise.resolve()
-      creating = false
+      building = true
+      await write('rebuild', 20)
+      building = false
       return true
     }),
     textContainerUpgrade: vi.fn(async (c: { containerName: string; content: string }) => {
-      calls.push(`text ${c.containerName}=${c.content}`)
+      await write(`text ${c.containerName}=${c.content}`, 10)
       return true
     }),
     updateImageRawData: vi.fn(async (d: { imageData: number[] }) => {
-      if (creating) throw new Error('image sent during page creation')
-      calls.push(`image ${d.imageData[0]}`)
-      if (hold) return hold.promise
+      if (building) log.push({ t: Date.now() - t0, what: 'IMAGE DURING BUILD' })
+      await write(KEYS[d.imageData[0]], 30)
       return 'success'
     }),
   }
-  return {
-    bridge,
-    calls,
-    holdImages: () => (hold = deferred<string>()),
-    release: () => {
-      const h = hold
-      hold = null
-      h?.resolve('success')
-    },
-  }
+  const images = () => log.filter((e) => /^(code|solid)\//.test(e.what))
+  return { bridge, log, images, what: () => log.map((e) => e.what) }
 }
 
-const images = new Map<number | 'ring', number[]>([
-  ...Array.from({ length: 16 }, (_, i) => [i, [i]] as [number, number[]]),
-  ['ring', [99]],
-])
-const arrowFrame = (image: number | 'ring', line3 = 'updated 10 s ago'): Frame => ({
-  layout: 'arrow',
-  texts: ['ADA', '150 m', line3],
-  image,
+const arrow = (image: ArrowImage, line3 = 'updated 10 s ago'): Frame => ({ layout: 'arrow', texts: ['ADA', '150 m', line3], image })
+const opts = (anim: AnimMode, style: 'code' | 'solid' = 'code') => ({ style, anim })
+const run = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+let fake: ReturnType<typeof fakeBridge>
+beforeEach(() => {
+  vi.useFakeTimers()
+  fake = fakeBridge()
 })
-const flush = () => new Promise((r) => setTimeout(r, 0))
+afterEach(() => {
+  expect(fake.what()).not.toContain('OVERLAP') // never two writes at once
+  expect(fake.what()).not.toContain('IMAGE DURING BUILD') // never an image while a page is built
+  vi.useRealTimers()
+})
 
-describe('GlassesDisplay', () => {
-  it('creates the page first, then sends the image (never during creation)', async () => {
-    const f = fakeBridge()
-    const d = new GlassesDisplay(f.bridge as never, images)
-    d.show(arrowFrame(3))
-    await flush()
-    expect(f.calls).toEqual(['create', 'image 3'])
-    expect(d.imageSends).toBe(1)
-  })
-
-  it('sends nothing when nothing changed, and only changed text otherwise', async () => {
-    const f = fakeBridge()
-    const d = new GlassesDisplay(f.bridge as never, images)
-    d.show(arrowFrame(3))
-    await flush()
-    f.calls.length = 0
-    d.show(arrowFrame(3))
-    await flush()
-    expect(f.calls).toEqual([])
-    d.show(arrowFrame(3, 'updated 15 s ago'))
-    await flush()
-    expect(f.calls).toEqual(['text line3=updated 15 s ago'])
-  })
-
-  it('never overlaps image sends and sends only the latest when changes pile up', async () => {
-    const f = fakeBridge()
-    const d = new GlassesDisplay(f.bridge as never, images)
-    d.show(arrowFrame(0))
-    await flush()
-    f.calls.length = 0
-    f.holdImages()
-    d.show(arrowFrame(1)) // starts sending 1, held open
-    await flush()
-    d.show(arrowFrame(2))
-    d.show(arrowFrame(3))
-    d.show(arrowFrame(4))
-    await flush()
-    expect(f.calls).toEqual(['image 1']) // nothing else while 1 is in flight
-    f.release()
-    await flush()
-    await flush()
-    expect(f.calls).toEqual(['image 1', 'image 4']) // 2 and 3 skipped
+describe('turn animation', () => {
+  it('creates the page, then sends A1, A2, full about 120 ms apart', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(3), opts('turn'))
+    await run(1000)
+    expect(fake.what()).toEqual(['create', 'code/03/a1', 'code/03/a2', 'code/03/full'])
+    const [a1, a2, full] = fake.images().map((e) => e.t - 30) // send start times
+    expect(a2 - a1).toBeGreaterThanOrEqual(120)
+    expect(a2 - a1).toBeLessThan(160)
+    expect(full - a2).toBeGreaterThanOrEqual(120)
     expect(d.imageSends).toBe(3)
   })
 
-  it('switching to a plain screen rebuilds without an image; back to arrow rebuilds then sends', async () => {
-    const f = fakeBridge()
-    const d = new GlassesDisplay(f.bridge as never, images)
-    d.show(arrowFrame(5))
-    await flush()
-    f.calls.length = 0
-    d.show({ layout: 'plain', texts: ['ADA is close', 'Look around · 20 m'], image: null })
-    await flush()
-    expect(f.calls).toEqual(['rebuild'])
-    d.show(arrowFrame('ring', 'Start walking'))
-    await flush()
-    expect(f.calls).toEqual(['rebuild', 'rebuild', 'image 99'])
+  it('abandons a sequence when the direction changes and plays it for the latest direction only', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(4), opts('turn'))
+    await run(35) // create done at 20, A1 of 4 in flight
+    d.show(arrow(6), opts('turn'))
+    d.show(arrow(7), opts('turn'))
+    await run(1000)
+    expect(fake.images().map((e) => e.what)).toEqual(['code/04/a1', 'code/07/a1', 'code/07/a2', 'code/07/full'])
   })
 
-  it('a full 360 turn costs one send per sector change', async () => {
-    const f = fakeBridge()
-    const d = new GlassesDisplay(f.bridge as never, images)
-    for (let i = 0; i <= 16; i++) {
-      d.show(arrowFrame(i % 16))
-      await flush()
+  it('text arriving mid-animation: remaining frames skipped, final frame, then the text', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(5, 'updated 10 s ago'), opts('turn'))
+    await run(60) // A1 sent, waiting for the 120 ms gap
+    d.show(arrow(5, 'updated 15 s ago'), opts('turn'))
+    await run(1000)
+    expect(fake.what()).toEqual(['create', 'code/05/a1', 'code/05/full', 'text line3=updated 15 s ago'])
+  })
+
+  it('text waiting before an animation starts goes first, then the animation plays', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(3, 'a'), opts('turn'))
+    await run(1000)
+    fake.log.length = 0
+    d.show(arrow(4, 'b'), opts('turn'))
+    await run(1000)
+    expect(fake.what()).toEqual(['text line3=b', 'code/04/a1', 'code/04/a2', 'code/04/full'])
+  })
+
+  it('off: exactly one full frame per sector change', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    for (const dir of [0, 1, 2, 2, 3]) {
+      d.show(arrow(dir), opts('off'))
+      await run(500)
     }
-    expect(d.imageSends).toBe(17) // first image + 16 changes
+    expect(fake.images().map((e) => e.what)).toEqual(['code/00/full', 'code/01/full', 'code/02/full', 'code/03/full'])
+    await run(10_000)
+    expect(d.imageSends).toBe(4)
+  })
+
+  it('the ring and the solid style are never animated', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow('ring', 'Start walking'), opts('pulse'))
+    await run(5000)
+    d.show(arrow(3), opts('turn', 'solid'))
+    await run(5000)
+    expect(fake.images().map((e) => e.what)).toEqual(['code/ring/full', 'solid/03/full'])
+  })
+
+  it('screens without an arrow send no images', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show({ layout: 'plain', texts: ['ADA is close', 'Look around · 20 m'], image: null }, opts('pulse'))
+    await run(10_000)
+    expect(fake.what()).toEqual(['create'])
+  })
+})
+
+describe('pulse animation', () => {
+  it('plays P1, P2, P3, full after 1 s steady, then once every 3 s', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(2), opts('pulse'))
+    await run(10_000)
+    const imgs = fake.images()
+    expect(imgs.slice(0, 3).map((e) => e.what)).toEqual(['code/02/a1', 'code/02/a2', 'code/02/full'])
+    const pulses = imgs.slice(3)
+    expect(pulses.map((e) => e.what)).toEqual(Array(3).fill(['code/02/p1', 'code/02/p2', 'code/02/p3', 'code/02/full']).flat())
+    const starts = pulses.filter((e) => e.what.endsWith('p1')).map((e) => e.t - 30)
+    expect(starts[0]).toBeGreaterThanOrEqual(1000 + 20) // >= 1 s after the direction settled
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(3000)
+    expect(starts[1] - starts[0]).toBeLessThan(3100)
+    expect(starts[2] - starts[1]).toBeGreaterThanOrEqual(3000)
+  })
+
+  it('no pulse while the sector keeps changing', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    for (let i = 0; i < 12; i++) {
+      d.show(arrow(i % 16), opts('pulse'))
+      await run(500)
+    }
+    expect(fake.images().some((e) => /p\d$/.test(e.what))).toBe(false)
+  })
+
+  it('a direction change mid-pulse abandons the pulse and turns to the new direction', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(2), opts('pulse'))
+    await run(1060) // first pulse: P1 in flight
+    d.show(arrow(9), opts('pulse'))
+    await run(1000)
+    const names = fake.images().map((e) => e.what)
+    expect(names.slice(3)).toEqual(['code/02/p1', 'code/09/a1', 'code/09/a2', 'code/09/full'])
+  })
+
+  it('text during a pulse: final frame, then the text', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(2, 'a'), opts('pulse'))
+    await run(1100) // P1 sent, waiting for the gap
+    d.show(arrow(2, 'b'), opts('pulse'))
+    await run(300)
+    expect(fake.what().slice(-3)).toEqual(['code/02/p1', 'code/02/full', 'text line3=b'])
   })
 })

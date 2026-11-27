@@ -11,6 +11,8 @@ import {
   type PositionSource,
 } from './position'
 import type { Frame } from './screens'
+import type { ArrowStyle } from './arrows'
+import type { AnimMode } from './display'
 import { getSettings, updateSettings, type ArrowRender } from './settings'
 
 // Phone-side panel: the WebView's normal HTML page (not the glasses display).
@@ -29,6 +31,7 @@ export interface Readout {
   relAngle: number | null
   sector: string | null
   imageSends: number
+  anim: string
 }
 
 export interface PanelView {
@@ -87,6 +90,12 @@ export function initPanel(code: string, friend: () => LatLon | null): void {
   }
   for (const r of radios('render')) {
     r.addEventListener('change', () => r.checked && updateSettings({ arrowRender: r.value as ArrowRender }))
+  }
+  for (const r of radios('style')) {
+    r.addEventListener('change', () => r.checked && updateSettings({ arrowStyle: r.value as ArrowStyle }))
+  }
+  for (const r of radios('anim')) {
+    r.addEventListener('change', () => r.checked && updateSettings({ arrowAnim: r.value as AnimMode }))
   }
 
   $<HTMLFormElement>('pos-form').addEventListener('submit', (e) => {
@@ -152,11 +161,13 @@ export function updatePanel({ snapshot, connected, frame, readout }: PanelView):
   const h = readout.heading
   $('readout').textContent =
     `bearing to friend ${deg(readout.bearing)} · heading ${h ? `${deg(h.deg)} (${h.source})` : 'none'} · ` +
-    `relative ${deg(readout.relAngle)} · sector ${readout.sector ?? '—'} · image sends ${readout.imageSends}`
+    `relative ${deg(readout.relAngle)} · sector ${readout.sector ?? '—'} · animation ${readout.anim} · image sends ${readout.imageSends}`
 
-  const { arrowSteps, arrowRender } = getSettings()
+  const { arrowSteps, arrowRender, arrowStyle, arrowAnim } = getSettings()
   for (const r of radios('steps')) r.checked = Number(r.value) === arrowSteps
   for (const r of radios('render')) r.checked = r.value === arrowRender
+  for (const r of radios('style')) r.checked = r.value === arrowStyle
+  for (const r of radios('anim')) r.checked = r.value === arrowAnim
   renderSource()
 
   const simulated = getStatus().source === 'simulated'

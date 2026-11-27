@@ -284,10 +284,17 @@ async function labScenes(ctl: string) {
         heading?: number
         steps?: 8 | 16
         render?: 'image' | 'text'
+        style?: 'code' | 'solid'
+        anim?: 'off' | 'turn' | 'pulse'
       }
       if (cmd.seq === seq) return
       seq = cmd.seq
-      if (cmd.steps || cmd.render) settings.updateSettings({ ...(cmd.steps && { arrowSteps: cmd.steps }), ...(cmd.render && { arrowRender: cmd.render }) })
+      settings.updateSettings({
+        ...(cmd.steps && { arrowSteps: cmd.steps }),
+        ...(cmd.render && { arrowRender: cmd.render }),
+        ...(cmd.style && { arrowStyle: cmd.style }),
+        ...(cmd.anim && { arrowAnim: cmd.anim }),
+      })
       if (cmd.pos) {
         heading.noteTeleport()
         position.setSimulatedPosition(cmd.pos)
