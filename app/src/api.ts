@@ -31,11 +31,11 @@ export interface Snapshot {
 }
 
 /** Fetch the session state. Throws on network error, timeout, or non-2xx. */
-export async function fetchState(code: string): Promise<Snapshot> {
+export async function fetchState(code: string, apiBase: string = API_BASE): Promise<Snapshot> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
   try {
-    const res = await fetch(`${API_BASE}/api/state?code=${encodeURIComponent(code)}`, {
+    const res = await fetch(`${apiBase}/api/state?code=${encodeURIComponent(code)}`, {
       signal: controller.signal,
       cache: 'no-store',
     })

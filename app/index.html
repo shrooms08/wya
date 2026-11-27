@@ -34,7 +34,12 @@
       .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .error { color: #F87171; font-size: 12px; min-height: 1em; margin: 0 0 8px; }
       .hint { color: #A3A3A3; font-size: 12px; margin: 8px 0 0; }
-      .source { display: flex; gap: 16px; }
+      .source { display: flex; gap: 16px; align-items: center; margin-bottom: 6px; }
+      .label { width: 56px; color: #A3A3A3; font-size: 12px; }
+      .mono { font-family: ui-monospace, Menlo, monospace; }
+      h3 { font-size: 12px; margin: 14px 0 8px; color: #A3A3A3; font-weight: 600; }
+      .wide { grid-column: 1 / -1; }
+      button[aria-pressed="true"] { background: #14532D; border-color: #22C55E; }
       .radio { display: flex; align-items: center; gap: 6px; font-size: 14px; color: inherit; }
       .radio input { width: 18px; height: 18px; margin: 0; }
     </style>
@@ -59,6 +64,19 @@
       <p id="phone-status" class="hint"></p>
       <p id="phone-error" class="error"></p>
 
+      <h2>Arrow</h2>
+      <div class="source">
+        <span class="label">Steps</span>
+        <label class="radio"><input type="radio" name="steps" value="16" /> 16</label>
+        <label class="radio"><input type="radio" name="steps" value="8" /> 8</label>
+      </div>
+      <div class="source">
+        <span class="label">Render</span>
+        <label class="radio"><input type="radio" name="render" value="image" /> Image</label>
+        <label class="radio"><input type="radio" name="render" value="text" /> Text</label>
+      </div>
+      <p id="readout" class="hint mono"></p>
+
       <h2>Test position</h2>
       <section class="sim">
         <span class="sim-label">SIMULATED</span>
@@ -74,6 +92,14 @@
           <button id="place-east" disabled>Place me 500 m east of friend</button>
           <button id="step-toward" disabled>Step 10 m toward friend</button>
           <button id="step-away" disabled>Step 10 m away from friend</button>
+        </div>
+        <h3>Heading</h3>
+        <div class="buttons">
+          <button id="turn-left">Turn left 22.5°</button>
+          <button id="turn-right">Turn right 22.5°</button>
+          <button id="face-friend" disabled>Face friend</button>
+          <button id="face-away" disabled>Face away from friend</button>
+          <button id="walk" class="wide" aria-pressed="false" disabled>Walk: off</button>
         </div>
         <p class="hint">Current test position: <span id="me">not set</span>. The friend buttons work once a live position exists.</p>
       </section>

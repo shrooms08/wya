@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ServerState, Snapshot } from './api'
+import { angleDiff } from './direction'
 import { destinationPoint } from './geo'
-import { bucket5, computeScreen } from './screens'
+import { bucket5, computeScreen, toFrame, type Screen } from './screens'
 
 const T0 = Date.parse('2026-11-26T12:00:00Z')
 const friend = { lat: 52.52, lon: 13.405 }
@@ -26,49 +27,90 @@ function snap(over: Partial<ServerState>, receivedAtLocal = 1_000): Snapshot {
     },
   }
 }
-const base = { connected: true, code: 'DEMO01', nowLocal: 1_000 }
-const at150 = destinationPoint(friend, 0, 150)
+const base = { connected: true, code: 'DEMO01', nowLocal: 1_000, heading: null }
+// Wearer 150 m north of the friend: the friend is due south (bearing 180).
+const north150 = destinationPoint(friend, 0, 150)
 
-describe('computeScreen', () => {
+describe('computeScreen: plain screens (unchanged from Phase 2)', () => {
   it('no connection', () => {
-    expect(computeScreen({ ...base, connected: false, snapshot: snap({}), wearer: at150 })).toEqual({
+    expect(computeScreen({ ...base, connected: false, snapshot: snap({}), wearer: north150 })).toEqual({
+      kind: 'plain',
       title: 'WYA',
       body: 'No connection',
     })
-    expect(computeScreen({ ...base, connected: false, snapshot: null, wearer: null }).body).toBe('No connection')
   })
   it('server states without a position', () => {
-    const s = (status: ServerState['status']) => computeScreen({ ...base, snapshot: snap({ status }), wearer: at150 })
-    expect(s('unknown_code')).toEqual({ title: 'WYA', body: 'Code not found' })
-    expect(s('waiting_for_friend')).toEqual({ title: 'WYA', body: 'Send your link\nCode DEMO01' })
-    expect(s('waiting_for_location')).toEqual({ title: 'ADA', body: 'Paired. Waiting for location' })
-    expect(s('stopped')).toEqual({ title: 'ADA stopped sharing', body: '' })
+    const s = (status: ServerState['status']) => computeScreen({ ...base, snapshot: snap({ status }), wearer: north150 })
+    expect(s('unknown_code')).toMatchObject({ title: 'WYA', body: 'Code not found' })
+    expect(s('waiting_for_friend')).toMatchObject({ title: 'WYA', body: 'Send your link\nCode DEMO01' })
+    expect(s('waiting_for_location')).toMatchObject({ title: 'ADA', body: 'Paired. Waiting for location' })
+    expect(s('stopped')).toMatchObject({ title: 'ADA stopped sharing', body: '' })
   })
   it('asks for the wearer position', () => {
-    expect(computeScreen({ ...base, snapshot: snap({}), wearer: null })).toEqual({ title: 'ADA', body: 'Set your position' })
+    expect(computeScreen({ ...base, snapshot: snap({}), wearer: null })).toMatchObject({ kind: 'plain', body: 'Set your position' })
   })
-  it('live, good signal, age from positionAt plus local elapsed time, bucketed', () => {
-    const screen = computeScreen({ ...base, nowLocal: 1_000 + 4_000, snapshot: snap({}), wearer: at150 })
-    expect(screen).toEqual({ title: 'ADA · 150 m', body: 'updated 15 s ago' }) // 12 + 4 = 16 -> 15
-  })
-  it('live, weak signal', () => {
-    const screen = computeScreen({ ...base, snapshot: snap({ signal: 'weak', accuracy: 90 }), wearer: at150 })
-    expect(screen).toEqual({ title: 'ADA · about 150 m', body: 'weak signal' })
-  })
-  it('close', () => {
+  it('close: no arrow, even with a heading', () => {
     const near = destinationPoint(friend, 90, 20)
-    expect(computeScreen({ ...base, snapshot: snap({}), wearer: near })).toEqual({
+    expect(computeScreen({ ...base, heading: 0, snapshot: snap({}), wearer: near })).toEqual({
+      kind: 'plain',
       title: 'ADA is close',
       body: 'Look around · 20 m',
     })
   })
-  it('stale shows minutes since last heard', () => {
+})
+
+describe('computeScreen: arrow screens', () => {
+  it('live, good signal, heading known: name / distance / updated N s ago, relative angle', () => {
+    const screen = computeScreen({ ...base, heading: 90, nowLocal: 5_000, snapshot: snap({}), wearer: north150 })
+    expect(screen.kind).toBe('arrow')
+    if (screen.kind !== 'arrow') return
+    expect(screen.lines).toEqual(['ADA', '150 m', 'updated 15 s ago']) // 12 + 4 -> 15
+    expect(screen.relAngle).toBeCloseTo(90, 3) // walking east, friend south -> to the right
+  })
+  it('live, weak signal, heading known', () => {
+    const screen = computeScreen({ ...base, heading: 180, snapshot: snap({ signal: 'weak', accuracy: 90 }), wearer: north150 })
+    expect(screen).toMatchObject({ kind: 'arrow', lines: ['ADA', 'about 150 m', 'weak signal'] })
+    if (screen.kind === 'arrow') expect(Math.abs(angleDiff(screen.relAngle ?? NaN, 0))).toBeLessThan(1e-3) // ahead (0/360)
+  })
+  it('live, no heading: Start walking, no relative angle', () => {
+    expect(computeScreen({ ...base, snapshot: snap({}), wearer: north150 })).toEqual({
+      kind: 'arrow',
+      relAngle: null,
+      lines: ['ADA', '150 m', 'Start walking'],
+    })
+  })
+  it('stale keeps the arrow when the heading is known', () => {
     const screen = computeScreen({
       ...base,
+      heading: 0,
       snapshot: snap({ status: 'stale', lastHeardAt: new Date(T0 - 185_000).toISOString() }),
       wearer: destinationPoint(friend, 0, 1234),
     })
-    expect(screen).toEqual({ title: 'ADA · 1.2 km', body: 'last seen 3 min ago' })
+    expect(screen).toMatchObject({ kind: 'arrow', lines: ['ADA', '1.2 km', 'last seen 3 min ago'] })
+    if (screen.kind === 'arrow') expect(screen.relAngle).toBeCloseTo(180, 3)
+  })
+})
+
+describe('toFrame', () => {
+  const arrow: Screen = { kind: 'arrow', relAngle: 90, lines: ['ADA', '150 m', 'updated 10 s ago'] }
+  it('plain screens have no image', () => {
+    expect(toFrame({ kind: 'plain', title: 'WYA', body: 'No connection' }, null, 16, 'image')).toEqual({
+      layout: 'plain',
+      texts: ['WYA', 'No connection'],
+      image: null,
+    })
+  })
+  it('image mode: the sector picks the arrow image', () => {
+    expect(toFrame(arrow, 4, 16, 'image')).toEqual({ layout: 'arrow', texts: ['ADA', '150 m', 'updated 10 s ago'], image: 4 })
+    expect(toFrame(arrow, 2, 8, 'image').image).toBe(4)
+  })
+  it('image mode without a direction shows the ring', () => {
+    expect(toFrame({ ...arrow, relAngle: null }, null, 16, 'image').image).toBe('ring')
+  })
+  it('text mode: 8 text arrows in the title, no image', () => {
+    expect(toFrame(arrow, 2, 8, 'text')).toEqual({ layout: 'plain', texts: ['→  ADA', '150 m\nupdated 10 s ago'], image: null })
+    expect(toFrame(arrow, 5, 16, 'text').texts[0]).toBe('↘  ADA') // 16-step sector 5 (112.5 deg) -> nearest text arrow 3 (135 deg)
+    expect(toFrame({ ...arrow, relAngle: null }, null, 8, 'text').texts[0]).toBe('ADA')
   })
 })
 

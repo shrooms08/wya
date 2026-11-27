@@ -1,5 +1,7 @@
 import type { Snapshot } from './api'
+import type { ArrowSteps } from './direction'
 import { destinationPoint, formatDistance, haversineMeters, initialBearingDeg, type LatLon } from './geo'
+import { getHeading, noteTeleport, setSimulatedHeading, type Heading } from './heading'
 import {
   getPosition,
   getSimulatedPosition,
@@ -8,61 +10,130 @@ import {
   setSource,
   type PositionSource,
 } from './position'
-import { friendPosition, type Screen } from './screens'
+import type { Frame } from './screens'
+import { getSettings, updateSettings, type ArrowRender } from './settings'
 
 // Phone-side panel: the WebView's normal HTML page (not the glasses display).
 // Plain and functional; it will be redesigned later.
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const radios = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)]
 
-export interface PanelView {
-  code: string
-  snapshot: Snapshot | null
-  connected: boolean
-  screen: Screen
+export const WALK_SPEED = 1.4 // m/s
+export const TURN_STEP = 22.5 // degrees
+
+/** Live numbers for the readout line. */
+export interface Readout {
+  bearing: number | null
+  heading: Heading | null
+  relAngle: number | null
+  sector: string | null
+  imageSends: number
 }
 
-let lastFriend: LatLon | null = null
+export interface PanelView {
+  snapshot: Snapshot | null
+  connected: boolean
+  frame: Frame
+  readout: Readout
+}
 
-export function initPanel(code: string): void {
+let getFriend: () => LatLon | null = () => null
+let walkTimer: ReturnType<typeof setInterval> | null = null
+
+const deg = (d: number | null | undefined) => (d == null ? '—' : `${Math.round(d)}°`)
+
+function bearingToFriend(from: LatLon | null): number | null {
+  const friend = getFriend()
+  return from && friend ? initialBearingDeg(from, friend) : null
+}
+
+/** Current heading, else facing the friend, else north. */
+function currentHeading(): number {
+  return getHeading()?.deg ?? bearingToFriend(getSimulatedPosition()) ?? 0
+}
+
+function setWalking(on: boolean): void {
+  if (walkTimer) clearInterval(walkTimer)
+  walkTimer = null
+  $('walk').setAttribute('aria-pressed', String(on))
+  $('walk').textContent = on ? 'Walk: ON (1.4 m/s)' : 'Walk: off'
+  if (!on) return
+  walkTimer = setInterval(() => {
+    const me = getSimulatedPosition()
+    if (!me || getStatus().source !== 'simulated') {
+      $('pos-error').textContent = me ? '' : 'Set a test position before walking.'
+      return setWalking(false)
+    }
+    const h = currentHeading()
+    setSimulatedHeading(h) // each step also sets the heading to the step's direction
+    setSimulatedPosition(destinationPoint(me, h, WALK_SPEED))
+  }, 1000)
+}
+
+export function initPanel(code: string, friend: () => LatLon | null): void {
+  getFriend = friend
   $('code').textContent = code
 
-  for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="source"]')) {
-    radio.addEventListener('change', () => {
-      if (radio.checked) setSource(radio.value as PositionSource)
+  for (const r of radios('source')) {
+    r.addEventListener('change', () => {
+      if (!r.checked) return
+      if (r.value === 'phone') setWalking(false)
+      setSource(r.value as PositionSource)
     })
+  }
+  for (const r of radios('steps')) {
+    r.addEventListener('change', () => r.checked && updateSettings({ arrowSteps: Number(r.value) as ArrowSteps }))
+  }
+  for (const r of radios('render')) {
+    r.addEventListener('change', () => r.checked && updateSettings({ arrowRender: r.value as ArrowRender }))
   }
 
   $<HTMLFormElement>('pos-form').addEventListener('submit', (e) => {
     e.preventDefault()
-    const lat = Number($<HTMLInputElement>('lat').value)
-    const lon = Number($<HTMLInputElement>('lon').value)
-    const ok =
-      $<HTMLInputElement>('lat').value.trim() !== '' &&
-      $<HTMLInputElement>('lon').value.trim() !== '' &&
-      setSimulatedPosition({ lat, lon })
+    const latText = $<HTMLInputElement>('lat').value.trim()
+    const lonText = $<HTMLInputElement>('lon').value.trim()
+    noteTeleport() // a typed position is a jump, not a step
+    const ok = latText !== '' && lonText !== '' && setSimulatedPosition({ lat: Number(latText), lon: Number(lonText) })
     $('pos-error').textContent = ok ? '' : 'Enter a latitude (-90..90) and longitude (-180..180).'
   })
 
   const placeFromFriend = (bearing: number, meters: number) => {
-    if (lastFriend) setSimulatedPosition(destinationPoint(lastFriend, bearing, meters))
+    const f = getFriend()
+    if (!f) return
+    noteTeleport()
+    setSimulatedPosition(destinationPoint(f, bearing, meters))
   }
   $('place-north').addEventListener('click', () => placeFromFriend(0, 150))
   $('place-east').addEventListener('click', () => placeFromFriend(90, 500))
 
   const step = (towards: boolean) => {
     const me = getSimulatedPosition()
-    if (!me || !lastFriend) return
-    const d = haversineMeters(me, lastFriend)
-    if (towards && d <= 10) return void setSimulatedPosition({ ...lastFriend })
-    const bearing = initialBearingDeg(me, lastFriend) + (towards ? 0 : 180)
-    setSimulatedPosition(destinationPoint(me, bearing % 360, 10))
+    const f = getFriend()
+    if (!me || !f) return
+    const bearing = (initialBearingDeg(me, f) + (towards ? 0 : 180)) % 360
+    setSimulatedHeading(bearing) // a step also sets the heading to its direction
+    if (towards && haversineMeters(me, f) <= 10) setSimulatedPosition({ ...f })
+    else setSimulatedPosition(destinationPoint(me, bearing, 10))
   }
   $('step-toward').addEventListener('click', () => step(true))
   $('step-away').addEventListener('click', () => step(false))
+
+  $('turn-left').addEventListener('click', () => setSimulatedHeading(currentHeading() - TURN_STEP))
+  $('turn-right').addEventListener('click', () => setSimulatedHeading(currentHeading() + TURN_STEP))
+  $('face-friend').addEventListener('click', () => {
+    const b = bearingToFriend(getSimulatedPosition())
+    if (b !== null) setSimulatedHeading(b)
+  })
+  $('face-away').addEventListener('click', () => {
+    const b = bearingToFriend(getSimulatedPosition())
+    if (b !== null) setSimulatedHeading(b + 180)
+  })
+  $('walk').addEventListener('click', () => setWalking(!walkTimer))
+  setWalking(false)
 }
 
-export function updatePanel({ snapshot, connected, screen }: PanelView): void {
+export function updatePanel({ snapshot, connected, frame, readout }: PanelView): void {
   const s = snapshot?.state
   $('server').textContent = connected ? (snapshot ? 'connected' : 'connecting…') : 'no connection (retrying)'
   $('friend').textContent = s?.friendName ?? '—'
@@ -70,24 +141,37 @@ export function updatePanel({ snapshot, connected, screen }: PanelView): void {
     ? s.status + (s.signal ? ` · ${s.signal} signal${s.accuracy != null ? ` (±${Math.round(s.accuracy)} m)` : ''}` : '')
     : '—'
 
-  lastFriend = friendPosition(snapshot)
+  const friend = getFriend()
   const wearer = getPosition() // active source
   const me = getSimulatedPosition()
-  $('distance').textContent = lastFriend && wearer ? formatDistance(haversineMeters(wearer, lastFriend)) : '—'
+  $('distance').textContent = friend && wearer ? formatDistance(haversineMeters(wearer, friend)) : '—'
   $('me').textContent = me ? `${me.lat.toFixed(6)}, ${me.lon.toFixed(6)}` : 'not set'
-  renderSource()
-  $('glasses').textContent = screen.body ? `${screen.title}\n${screen.body}` : screen.title
+  const image = frame.image === null ? '' : frame.image === 'ring' ? '[ring] ' : `[arrow ${String(frame.image).padStart(2, '0')}] `
+  $('glasses').textContent = image + frame.texts.filter((t) => t !== '').join('\n')
 
-  const noFriend = !lastFriend
+  const h = readout.heading
+  $('readout').textContent =
+    `bearing to friend ${deg(readout.bearing)} · heading ${h ? `${deg(h.deg)} (${h.source})` : 'none'} · ` +
+    `relative ${deg(readout.relAngle)} · sector ${readout.sector ?? '—'} · image sends ${readout.imageSends}`
+
+  const { arrowSteps, arrowRender } = getSettings()
+  for (const r of radios('steps')) r.checked = Number(r.value) === arrowSteps
+  for (const r of radios('render')) r.checked = r.value === arrowRender
+  renderSource()
+
+  const simulated = getStatus().source === 'simulated'
+  const noFriend = !friend
   for (const id of ['place-north', 'place-east']) $<HTMLButtonElement>(id).disabled = noFriend
-  for (const id of ['step-toward', 'step-away']) $<HTMLButtonElement>(id).disabled = noFriend || !me
+  for (const id of ['step-toward', 'step-away', 'face-friend', 'face-away']) {
+    $<HTMLButtonElement>(id).disabled = noFriend || !me || !simulated
+  }
+  for (const id of ['turn-left', 'turn-right']) $<HTMLButtonElement>(id).disabled = !simulated
+  $<HTMLButtonElement>('walk').disabled = !me || !simulated
 }
 
 function renderSource(): void {
   const st = getStatus()
-  for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="source"]')) {
-    radio.checked = radio.value === st.source
-  }
+  for (const r of radios('source')) r.checked = r.value === st.source
   let text = ''
   if (st.source === 'phone' && st.phoneState === 'starting') text = 'Phone: waiting for a location fix…'
   if (st.source === 'phone' && st.phoneState === 'active' && st.phoneFix) {

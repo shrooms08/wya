@@ -262,7 +262,46 @@ async function labImageFormats(bridge: EvenAppBridge) {
   }
 }
 
+/**
+ * Scenes: the REAL app against a mock server, driven by commands polled from
+ * <ctl>/ctl so the simulator can be screenshotted per scene (dev only).
+ * URL: /?lab=scenes&ctl=http://localhost:8788
+ */
+async function labScenes(ctl: string) {
+  const [{ startApp }, position, heading, settings] = await Promise.all([
+    import('../app'),
+    import('../position'),
+    import('../heading'),
+    import('../settings'),
+  ])
+  startApp({ apiBase: ctl })
+  let seq = -1
+  setInterval(async () => {
+    try {
+      const cmd = (await (await fetch(`${ctl}/ctl`, { cache: 'no-store' })).json()) as {
+        seq: number
+        pos?: { lat: number; lon: number }
+        heading?: number
+        steps?: 8 | 16
+        render?: 'image' | 'text'
+      }
+      if (cmd.seq === seq) return
+      seq = cmd.seq
+      if (cmd.steps || cmd.render) settings.updateSettings({ ...(cmd.steps && { arrowSteps: cmd.steps }), ...(cmd.render && { arrowRender: cmd.render }) })
+      if (cmd.pos) {
+        heading.noteTeleport()
+        position.setSimulatedPosition(cmd.pos)
+      }
+      if (cmd.heading !== undefined) heading.setSimulatedHeading(cmd.heading)
+      console.log('LAB scene applied', JSON.stringify(cmd))
+    } catch {
+      /* mock not up yet */
+    }
+  }, 300)
+}
+
 export async function runLab(name: string): Promise<void> {
+  if (name === 'scenes') return labScenes(new URLSearchParams(location.search).get('ctl') ?? 'http://localhost:8788')
   document.body.innerHTML = '<pre id="lab" style="color:#7CFC9A;padding:16px;white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace"></pre>'
   log(`start ${name}`)
   const bridge = await waitForEvenAppBridge()
