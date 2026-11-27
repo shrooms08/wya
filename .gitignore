@@ -1,5 +1,7 @@
 node_modules/
 dist/
+build/
+*.tsbuildinfo
 *.ehpk
 .env
 .env.*
@@ -7,7 +9,7 @@ dist/
 .DS_Store
 *.log
 
-# Wya server: persisted pairings (local only, never commit)
+# Wya server data: sessions and pairings (local only, never commit)
 server/data/
 
 # App build settings (no secrets): tracked on purpose
