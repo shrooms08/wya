@@ -125,7 +125,7 @@ Previews: [docs/arrows-preview.png](docs/arrows-preview.png), [docs/arrows-anim-
   - Positions are timed by Telegram's timestamps, so a backlog after downtime resolves correctly.
   - A weak fix (worse than 50 m) doesn't replace a good one less than 2 minutes old.
   - A share is marked stopped when Telegram ends it, or when its live period runs out.
-- **Tests:** 153 unit tests in the app (`cd app && npm test`): geometry, heading, arrow choice, display queue, gestures, sessions, API client. The server was checked with offline simulations during development; those scripts aren't in the repository yet.
+- **Tests:** 153 unit tests in the app (`cd app && npm test`): geometry, heading, arrow choice, display queue, gestures, sessions, API client. The server has offline tests with 116 checks (`cd server && npm test`), fed fake Telegram updates with no network: weak fixes, backlog after downtime, friend messages, replies and rate limits, wearer keys, the pairing rule, link management, expiry, logs, CORS and restarts. CI (GitHub Actions) typechecks, tests and builds both on every push.
 
 ## Privacy and security
 
