@@ -57,6 +57,7 @@ describe('computeScreen: plain screens (unchanged from Phase 2)', () => {
       title: 'ADA is close',
       body: 'Look around · 20 m',
       interaction: 'reply',
+      picture: 'close',
     })
   })
 })
@@ -101,6 +102,7 @@ describe('computeScreen: no session yet', () => {
       title: 'WYA',
       body: 'Open Wya on your phone',
       interaction: 'none',
+      picture: 'hill',
     })
     expect(computeScreen({ ...base, hasSession: false, snapshot: snap({}), wearer: north150 }).kind).toBe('plain')
   })
@@ -139,6 +141,28 @@ describe('updatedText', () => {
     [90, 'updated 1 min ago'],
     [150, 'updated 2 min ago'],
   ])('%s s -> %s', (s, text) => expect(updatedText(s)).toBe(text))
+})
+
+describe('still pictures on screens without an arrow', () => {
+  it('each screen gets its picture; other text screens have none', () => {
+    const pic = (over: Partial<Parameters<typeof computeScreen>[0]>) => {
+      const sc = computeScreen({ ...base, snapshot: null, wearer: null, ...over } as Parameters<typeof computeScreen>[0])
+      return sc.kind === 'plain' ? (sc.picture ?? null) : 'arrow'
+    }
+    expect(pic({ hasSession: false, snapshot: null })).toBe('hill')
+    expect(pic({ snapshot: snap({ status: 'waiting_for_friend' }) })).toBe('hill')
+    expect(pic({ snapshot: snap({ status: 'waiting_for_location' }) })).toBe('hill-pin')
+    expect(pic({ snapshot: snap({ status: 'stopped' }) })).toBe('ghost')
+    expect(pic({ snapshot: snap({ status: 'friend_left' }) })).toBeNull()
+    expect(pic({ snapshot: null, connected: false })).toBeNull()
+  })
+
+  it('a picture screen keeps its words, in the image-plus-text layout; text render keeps the plain layout', () => {
+    const screen: Screen = { kind: 'plain', title: 'ADA', body: `Paired. Waiting for location\n${ASK_HINT}`, picture: 'hill-pin' }
+    expect(toFrame(screen, null, 16, 'image')).toEqual({ layout: 'arrow', texts: ['ADA', 'Paired. Waiting for location', ASK_HINT], image: 'hill-pin' })
+    expect(toFrame(screen, null, 16, 'text')).toEqual({ layout: 'plain', texts: ['ADA', `Paired. Waiting for location\n${ASK_HINT}`], image: null })
+    expect(toFrame({ kind: 'plain', title: 'WYA', body: 'Send your link', picture: 'hill' }, null, 16, 'image').texts).toEqual(['WYA', 'Send your link', ''])
+  })
 })
 
 describe('toFrame', () => {

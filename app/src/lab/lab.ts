@@ -293,7 +293,7 @@ async function labScenes(ctl: string) {
         heading?: number
         steps?: 8 | 16
         render?: 'image' | 'text'
-        style?: 'code' | 'solid'
+        style?: 'contour' | 'code' | 'solid'
         anim?: 'off' | 'turn' | 'pulse'
         fill?: { id: string; value: string }
         submit?: string

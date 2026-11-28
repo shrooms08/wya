@@ -1,5 +1,5 @@
 import { ageSeconds, type Snapshot } from './api'
-import type { ArrowImage } from './arrows'
+import type { ArrowImage, Picture } from './arrows'
 import { imageIndex, relativeAngle, TEXT_ARROWS, type ArrowSteps } from './direction'
 import { formatDistance, haversineMeters, initialBearingDeg, type LatLon } from './geo'
 import { displayName } from './name'
@@ -7,12 +7,13 @@ import type { ArrowRender } from './settings'
 
 /**
  * What to show, before arrow rendering:
- * - plain: a title and a body (Phase 2 layout, no image);
+ * - plain: a title and a body. With a `picture` (and image rendering) it is shown in the
+ *   image-plus-text layout: the still picture, then the title and body as the text lines;
  * - arrow: three text lines next to a direction arrow. relAngle is where the friend is
  *   relative to the wearer's heading (0 ahead, 90 right), or null when there is no heading.
  */
 export type Screen = (
-  | { kind: 'plain'; title: string; body: string }
+  | { kind: 'plain'; title: string; body: string; picture?: Picture }
   | { kind: 'arrow'; relAngle: number | null; lines: [string, string, string] }
 ) & {
   /**
@@ -67,15 +68,16 @@ export function bucket5(seconds: number): number {
   return Math.floor(seconds / 5) * 5
 }
 
-const plain = (title: string, body: string, interaction: Interaction = 'none'): Screen => ({
+const plain = (title: string, body: string, interaction: Interaction = 'none', picture?: Picture): Screen => ({
   kind: 'plain',
   title,
   body,
   interaction,
+  ...(picture ? { picture } : {}),
 })
 
 export function computeScreen({ snapshot, connected, wearer, heading, hasSession, nowLocal }: ScreenInput): Screen {
-  if (!hasSession) return plain('WYA', 'Open Wya on your phone')
+  if (!hasSession) return plain('WYA', 'Open Wya on your phone', 'none', 'hill')
   if (!snapshot) return plain('WYA', connected ? 'Connecting' : 'No connection')
   if (!connected) return plain('WYA', 'No connection')
 
@@ -83,17 +85,17 @@ export function computeScreen({ snapshot, connected, wearer, heading, hasSession
   const name = displayName(s.friendName)
   switch (s.status) {
     case 'waiting_for_friend':
-      return plain('WYA', 'Send your link')
+      return plain('WYA', 'Send your link', 'none', 'hill')
     case 'waiting_for_location':
-      return plain(name, `Paired. Waiting for location\n${ASK_HINT}`, 'ask')
+      return plain(name, `Paired. Waiting for location\n${ASK_HINT}`, 'ask', 'hill-pin')
     case 'stopped':
-      return plain(`${name} stopped sharing`, ASK_HINT, 'ask')
+      return plain(`${name} stopped sharing`, ASK_HINT, 'ask', 'ghost')
     case 'friend_left':
       return plain(`${name} left`, 'Send your link again')
   }
 
   const friend = friendPosition(snapshot)
-  if (!friend) return plain(name, `Paired. Waiting for location\n${ASK_HINT}`, 'ask')
+  if (!friend) return plain(name, `Paired. Waiting for location\n${ASK_HINT}`, 'ask', 'hill-pin')
   if (!wearer) return { ...plain(name, 'Set your position', 'reply'), meters: null }
 
   const meters = haversineMeters(wearer, friend)
@@ -108,7 +110,7 @@ export function computeScreen({ snapshot, connected, wearer, heading, hasSession
     }
     return { kind: 'arrow', relAngle, lines: [name, distance, lastSeen], interaction: 'reply', meters }
   }
-  if (meters < CLOSE_METERS) return { ...plain(`${name} is close`, `Look around${SEP}${distance}`, 'reply'), meters }
+  if (meters < CLOSE_METERS) return { ...plain(`${name} is close`, `Look around${SEP}${distance}`, 'reply', 'close'), meters }
 
   const weak = s.signal === 'weak'
   const live = { interaction: 'reply' as const, meters }
@@ -125,10 +127,18 @@ export type Frame =
 
 /**
  * Turn a screen into a frame. `sector` is the already-quantised arrow sector (with hysteresis)
- * for `steps` sectors, or null for "no direction". Text render uses 8 text arrows and no image.
+ * for `steps` sectors, or null for "no direction". Text render uses 8 text arrows and no image
+ * (and no pictures).
  */
 export function toFrame(screen: Screen, sector: number | null, steps: ArrowSteps, render: ArrowRender): Frame {
-  if (screen.kind === 'plain') return { layout: 'plain', texts: [screen.title, screen.body], image: null }
+  if (screen.kind === 'plain') {
+    if (screen.picture && render === 'image') {
+      // Same words, in the image-plus-text layout: title, then the body's first and second line.
+      const [first, ...rest] = screen.body.split('\n')
+      return { layout: 'arrow', texts: [screen.title, first, rest.join('\n')], image: screen.picture }
+    }
+    return { layout: 'plain', texts: [screen.title, screen.body], image: null }
+  }
   const [name, line2, line3] = screen.lines
   if (render === 'text') {
     const idx8 = sector === null ? null : steps === 8 ? sector : Math.round(sector / 2) % 8

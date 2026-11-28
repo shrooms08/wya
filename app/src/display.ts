@@ -8,7 +8,7 @@ import {
   TextContainerUpgrade,
   type EvenAppBridge,
 } from '@evenrealities/even_hub_sdk'
-import { ARROW_IMAGE_HEIGHT, ARROW_IMAGE_WIDTH, imageKey, type AnimFrame, type ArrowImage, type ArrowStyle } from './arrows'
+import { ARROW_IMAGE_HEIGHT, ARROW_IMAGE_WIDTH, imageKey, isPicture, type AnimFrame, type ArrowImage, type ArrowStyle } from './arrows'
 import type { Frame } from './screens'
 
 /*
@@ -16,11 +16,12 @@ import type { Frame } from './screens'
  *
  * Layouts:
  *  plain: title (x24 y84) and body (x24 y140), as in Phase 2;
- *  arrow: a 144 x 120 arrow image at x24 y84 (vertically centred) and three text lines
- *         at x192, y92 / y128 / y164.
+ *  arrow: a 144 x 120 image at x24 y84 (vertically centred) and three text lines
+ *         at x192, y92 / y128 / y164. The image is an arrow, the ring, or a still picture
+ *         (sent once when its screen appears, never animated).
  *
  * ONE queue for every display write, never two sends at once, never an image while the
- * page is being created. Animations (code style only, arrow screens only):
+ * page is being created. Animations (contour and code styles, arrows only):
  *  turn:  on a new direction send A1, A2, full ~120 ms apart; a newer direction abandons
  *         the sequence and starts over for the latest one.
  *  pulse: turn, plus P1, P2, P3, full once every 3 s while the direction has been steady
@@ -79,7 +80,7 @@ interface Sequence {
 
 /** The image frames to send for a new direction, or for a pulse. */
 export function framesFor(style: ArrowStyle, image: ArrowImage, anim: AnimMode, kind: 'turn' | 'pulse'): AnimFrame[] {
-  const animated = style === 'code' && image !== 'ring' && anim !== 'off'
+  const animated = style !== 'solid' && typeof image === 'number' && anim !== 'off'
   if (kind === 'pulse') return animated && anim === 'pulse' ? ['p1', 'p2', 'p3', 'full'] : []
   return animated ? ['a1', 'a2', 'full'] : ['full']
 }
@@ -113,7 +114,8 @@ export class GlassesDisplay {
   }
 
   private targetOf(f: Frame): string | null {
-    return f.layout === 'arrow' ? `${this.opts.style}/${f.image}` : null
+    if (f.layout !== 'arrow') return null
+    return isPicture(f.image) ? `pic/${f.image}` : `${this.opts.style}/${f.image}` // a picture is the same in every style
   }
 
   private async pump(): Promise<void> {
@@ -194,7 +196,7 @@ export class GlassesDisplay {
   /** In pulse mode, wake up when the next pulse becomes due. */
   private scheduleWake(): void {
     const want = this.wanted
-    if (this.opts.anim !== 'pulse' || want?.layout !== 'arrow' || want.image === 'ring' || this.opts.style !== 'code') return
+    if (this.opts.anim !== 'pulse' || want?.layout !== 'arrow' || typeof want.image !== 'number' || this.opts.style === 'solid') return
     const due = Math.max(this.targetSince + PULSE_AFTER_MS, this.lastPulseStart + PULSE_EVERY_MS)
     this.wakeTimer = setTimeout(() => void this.pump(), Math.max(10, due - Date.now()))
   }

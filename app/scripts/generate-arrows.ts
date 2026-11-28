@@ -2,7 +2,10 @@
  * Generates the Wya direction arrows from one 3D model (a chunky arrow lying flat on the
  * ground, seen from above and behind, 16 rotations in 22.5 deg steps):
  *
- *  "code" style (default): the arrow is built from small geometric marks (dot, dashes,
+ *  "contour" style (default): a crisp 2 px silhouette, nested contour lines on the top face
+ *    (each dimmer), strata lines on the side walls, a few faint particles. Animation frames
+ *    per direction: A1, A2 (assemble), full, P1, P2, P3 (pulse). Its ring is a compass ring.
+ *  "code" style: the arrow is built from small geometric marks (dot, dashes,
  *    plus, square) laid on a regular screen grid across its visible faces, with a crisp
  *    outline. Brightness = face shading x tip-to-tail gradient x small seeded variation.
  *    Animation frames per direction: A1, A2 (assemble), full, P1, P2, P3 (pulse).
@@ -11,6 +14,8 @@
  * Index i points i * 22.5 deg clockwise from "straight ahead": 0 ahead, 4 right,
  * 8 back toward the viewer, 12 left. All images are 144 x 120, black background,
  * 16 grey levels (0, 17, ..., 255). Output is deterministic.
+ *
+ * Also: four still pictures (pic/hill, hill-pin, close, ghost) for screens without an arrow.
  *
  * Run: npm run arrows   (plain Node >= 23 runs this TypeScript file directly)
  */
@@ -60,6 +65,7 @@ interface Face {
 
 const TAIL = -1.15
 const TIP = 1.15
+const WALL = 0.42 // arrow thickness
 
 function face(pts: V3[], normal: V3, top: boolean): Face {
   return { pts, local: pts.map((p) => [...p] as V3), normal, top }
@@ -84,7 +90,7 @@ function arrowModel(): Face[] {
   const outline: [number, number][] = [[-ws, TAIL], [ws, TAIL], [ws, neck], [wh, neck], [0, TIP], [-wh, neck], [-ws, neck]]
   const shaft: [number, number][] = [[-ws, TAIL], [ws, TAIL], [ws, neck], [-ws, neck]]
   const head: [number, number][] = [[-wh, neck], [wh, neck], [0, TIP]]
-  return extrude(outline, [shaft, head], 0.42)
+  return extrude(outline, [shaft, head], WALL)
 }
 
 function ringModel(): Face[] {
@@ -169,11 +175,13 @@ interface Buffers {
   light: Float32Array
   /** position along the arrow, 0 = tail, 1 = tip */
   along: Float32Array
+  /** height on a side wall, 0 = ground, 1 = top */
+  height: Float32Array
 }
 
 function rasterise(faces: Face[], pr: Projector): Buffers {
   const { w, h } = pr
-  const b: Buffers = { w, h, kind: new Uint8Array(w * h), light: new Float32Array(w * h), along: new Float32Array(w * h) }
+  const b: Buffers = { w, h, kind: new Uint8Array(w * h), light: new Float32Array(w * h), along: new Float32Array(w * h), height: new Float32Array(w * h) }
   const depth = new Float32Array(w * h).fill(Infinity)
   for (const f of faces) {
     const n = f.pts.length
@@ -181,15 +189,16 @@ function rasterise(faces: Face[], pr: Projector): Buffers {
     if (dot(f.normal, sub(CAM, center)) <= 0) continue // back face
     const sp = f.pts.map((p) => project(p, pr))
     const t = f.local.map((p) => Math.min(1, Math.max(0, (p[2] - TAIL) / (TIP - TAIL))))
+    const ht = f.local.map((p) => p[1] / WALL)
     const light = faceIntensity(f.normal)
     for (let k = 1; k + 1 < n; k++) {
-      fillTriangle(b, depth, [sp[0], sp[k], sp[k + 1]], [t[0], t[k], t[k + 1]], f.top ? 1 : 2, light)
+      fillTriangle(b, depth, [sp[0], sp[k], sp[k + 1]], [t[0], t[k], t[k + 1]], [ht[0], ht[k], ht[k + 1]], f.top ? 1 : 2, light)
     }
   }
   return b
 }
 
-function fillTriangle(b: Buffers, depth: Float32Array, v: number[][], t: number[], kind: number, light: number): void {
+function fillTriangle(b: Buffers, depth: Float32Array, v: number[][], t: number[], ht: number[], kind: number, light: number): void {
   const [a, bb, c] = v
   const area = (bb[0] - a[0]) * (c[1] - a[1]) - (bb[1] - a[1]) * (c[0] - a[0])
   if (Math.abs(area) < 1e-9) return
@@ -212,6 +221,7 @@ function fillTriangle(b: Buffers, depth: Float32Array, v: number[][], t: number[
       b.kind[i] = kind
       b.light[i] = light
       b.along[i] = z * ((w0 * t[0]) / a[2] + (w1 * t[1]) / bb[2] + (w2 * t[2]) / c[2])
+      b.height[i] = z * ((w0 * ht[0]) / a[2] + (w1 * ht[1]) / bb[2] + (w2 * ht[2]) / c[2])
     }
   }
 }
@@ -350,6 +360,223 @@ function renderCode(b: Buffers, marks: CellMark[], e: ReturnType<typeof edges>, 
   return out
 }
 
+// ---------- Style "contour" (default) ----------
+//
+// Same model, camera and 16 rotations. A crisp 2 px silhouette at full brightness; nested
+// contour lines inward on the top face, each one dimmer; a few horizontal strata lines on
+// the side walls, dimmer still; a handful of faint single-pixel particles. Legibility first:
+// the silhouette alone must read as the direction.
+
+const CONTOUR_GAP = 4 // px between nested contour lines
+const CONTOUR_LEVELS = [12, 10, 8, 7, 6, 5] // top-face edge first, then inward
+const STRATA = 3 // the side walls are cut into 3 bands -> 2 strata lines
+const STRATA_LEVEL = 6
+const PARTICLE_LEVEL = 4
+const PARTICLES = 10
+
+/** Chamfer distance (1, 1.414) inside the top face to the nearest pixel that is not top face. */
+function topDistance(b: Buffers): Float32Array {
+  const { w, h } = b
+  const d = new Float32Array(w * h)
+  for (let i = 0; i < d.length; i++) d[i] = b.kind[i] === 1 ? 1e9 : 0
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : d[y * w + x])
+  const D = Math.SQRT2
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      if (b.kind[i] !== 1) continue
+      d[i] = Math.min(d[i], at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + D, at(x + 1, y - 1) + D)
+    }
+  }
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x
+      if (b.kind[i] !== 1) continue
+      d[i] = Math.min(d[i], at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + D, at(x - 1, y + 1) + D)
+    }
+  }
+  return d
+}
+
+interface ContourParts {
+  /** contour index per pixel (0 = top-face edge), or -1 */
+  contour: Int8Array
+  strata: Uint8Array
+  particles: number[]
+  maxContour: number
+}
+
+function contourParts(b: Buffers, seed: number): ContourParts {
+  const dist = topDistance(b)
+  const contour = new Int8Array(b.w * b.h).fill(-1)
+  const strata = new Uint8Array(b.w * b.h)
+  let maxContour = 0
+  for (let i = 0; i < contour.length; i++) {
+    if (b.kind[i] !== 1) continue
+    const v = dist[i] - 1
+    if (v % CONTOUR_GAP < 1) {
+      contour[i] = Math.min(CONTOUR_LEVELS.length - 1, Math.floor(v / CONTOUR_GAP))
+      maxContour = Math.max(maxContour, contour[i])
+    }
+  }
+  for (let y = 0; y < b.h - 1; y++) {
+    for (let x = 0; x < b.w; x++) {
+      const i = y * b.w + x
+      const j = i + b.w
+      if (b.kind[i] !== 2 || b.kind[j] !== 2) continue
+      if (Math.floor(b.height[i] * STRATA) !== Math.floor(b.height[j] * STRATA)) strata[i] = 1
+    }
+  }
+  // Particles: on the top face, between contour lines, never next to one.
+  const r = rng(seed * 7919 + 17)
+  const particles: number[] = []
+  for (let tries = 0; particles.length < PARTICLES && tries < 4000; tries++) {
+    const x = Math.floor(r() * b.w)
+    const y = Math.floor(r() * b.h)
+    const i = y * b.w + x
+    const v = dist[i] - 1
+    if (b.kind[i] === 1 && v > 2 && v % CONTOUR_GAP > 1.5 && v % CONTOUR_GAP < 2.5) particles.push(i)
+  }
+  return { contour, strata, particles, maxContour }
+}
+
+function renderContour(b: Buffers, parts: ContourParts, e: ReturnType<typeof edges>, frame: CodeFrame): Uint8Array {
+  const out = new Uint8Array(b.w * b.h)
+  const band = frame === 'p1' ? [0, 1 / 3] : frame === 'p2' ? [1 / 3, 2 / 3] : frame === 'p3' ? [2 / 3, 1.01] : null
+  const inBand = (i: number) => !!band && b.along[i] >= band[0] && b.along[i] < band[1]
+  // Assemble: A1 = outline partly drawn (tip half), A2 = outline + the outer half of the contours.
+  const contoursShown = frame === 'a1' ? -1 : frame === 'a2' ? Math.floor(parts.maxContour / 2) : CONTOUR_LEVELS.length
+  const details = frame !== 'a1' && frame !== 'a2'
+  for (let i = 0; i < out.length; i++) {
+    if (!b.kind[i]) continue
+    const k = parts.contour[i]
+    if (k >= 0 && k <= contoursShown) out[i] = inBand(i) ? LEVELS - 1 : CONTOUR_LEVELS[k]
+    else if (details && parts.strata[i]) out[i] = inBand(i) ? LEVELS - 1 : STRATA_LEVEL
+  }
+  if (details) for (const i of parts.particles) out[i] = Math.max(out[i], PARTICLE_LEVEL)
+  for (let i = 0; i < out.length; i++) {
+    if (!(e.outline[i] || e.inner[i])) continue
+    if (frame === 'a1' && b.along[i] < 0.5) continue
+    out[i] = LEVELS - 1
+  }
+  return out
+}
+
+// ---------- Line drawing in the arrows' perspective (compass ring, still pictures) ----------
+
+class Canvas {
+  readonly px = new Uint8Array(OUT_W * OUT_H)
+  readonly pr: Projector
+  constructor(pr: Projector) {
+    this.pr = pr
+  }
+  dot(x: number, y: number, level: number): void {
+    const xi = Math.floor(x)
+    const yi = Math.floor(y)
+    if (xi < 0 || yi < 0 || xi >= OUT_W || yi >= OUT_H) return
+    const i = yi * OUT_W + xi
+    this.px[i] = Math.max(this.px[i], level)
+  }
+  /** A 2D segment in pixels. */
+  line2(ax: number, ay: number, bx: number, by: number, level: number): void {
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 3))
+    for (let k = 0; k <= n; k++) this.dot(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, level)
+  }
+  /** A 3D segment on or above the ground. */
+  line3(a: V3, b: V3, level: number): void {
+    const p = project(a, this.pr)
+    const q = project(b, this.pr)
+    this.line2(p[0], p[1], q[0], q[1], level)
+  }
+  /** A ground circle (optionally wobbly, optionally dashed) at height y around (cx, cz). */
+  circle(cx: number, cz: number, r: number, y: number, level: number, opts: { wobble?: number; seed?: number; dash?: number } = {}): void {
+    const n = 96
+    const ph = (opts.seed ?? 0) * 1.7
+    const rad = (a: number) => r * (1 + (opts.wobble ?? 0) * (0.6 * Math.sin(3 * a + ph) + 0.4 * Math.sin(5 * a - ph * 0.7)))
+    for (let k = 0; k < n; k++) {
+      if (opts.dash && Math.floor((k * opts.dash * 2) / n) % 2 === 1) continue
+      const a0 = (k / n) * 2 * Math.PI
+      const a1 = ((k + 1) / n) * 2 * Math.PI
+      this.line3([cx + rad(a0) * Math.sin(a0), y, cz + rad(a0) * Math.cos(a0)], [cx + rad(a1) * Math.sin(a1), y, cz + rad(a1) * Math.cos(a1)], level)
+    }
+  }
+  /** Small filled square at a 3D point. */
+  point(p: V3, size: number, level: number): void {
+    const [x, y] = project(p, this.pr)
+    for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) this.dot(x - size / 2 + dx, y - size / 2 + dy, level)
+  }
+}
+
+/** Compass ring: a ground circle with 16 ticks (4 long) and a small centre point. */
+function compassRing(pr: Projector): Uint8Array {
+  const c = new Canvas(pr)
+  const R = 0.82
+  c.circle(0, 0, R, 0, 13)
+  c.circle(0, 0, R * 0.975, 0, 13) // 2 px where the circle is nearest
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * 2 * Math.PI
+    const major = k % 4 === 0
+    const r1 = R + (major ? 0.16 : 0.08)
+    c.line3([R * Math.sin(a), 0, R * Math.cos(a)], [r1 * Math.sin(a), 0, r1 * Math.cos(a)], major ? 15 : 9)
+  }
+  c.circle(0, 0, R * 0.5, 0, 4, { dash: 16 })
+  c.point([0, 0, 0], 3, 15)
+  return c.px
+}
+
+/** A small contour hill: nested wobbly rings rising toward the top, dimmer inward. */
+function hill(c: Canvas, cx: number, cz: number): void {
+  const rings = [0.62, 0.48, 0.35, 0.23, 0.12]
+  const levels = [10, 9, 8, 7, 6]
+  rings.forEach((r, k) => c.circle(cx, cz, r, k * 0.09, levels[k], { wobble: 0.08, seed: k + 1 }))
+}
+
+/** "You": a small bright ring with a centre point. */
+function you(c: Canvas, x: number, z: number): void {
+  c.circle(x, z, 0.13, 0, 15)
+  c.circle(x, z, 0.12, 0, 15)
+  c.point([x, 0, z], 2, 15)
+}
+
+type Picture = 'hill' | 'hill-pin' | 'close' | 'ghost'
+
+function picture(kind: Picture, pr: Projector): Uint8Array {
+  const c = new Canvas(pr)
+  const HX = -0.05
+  const HZ = 0.35
+  const FX = 0.68 // where the friend is (pin) or was (ghost)
+  const FZ = -0.25
+  if (kind !== 'close') hill(c, HX, HZ)
+  if (kind === 'close') {
+    // Two markers almost touching, with ripple rings around them.
+    you(c, -0.15, -0.05)
+    c.circle(0.15, -0.05, 0.1, 0, 15)
+    c.point([0.15, 0, -0.05], 3, 15)
+    ;[0.42, 0.62, 0.82].forEach((r, k) => c.circle(0, -0.05, r, 0, [10, 7, 4][k]))
+    return c.px
+  }
+  you(c, -0.62, -0.5)
+  if (kind === 'hill-pin') {
+    // Hollow pin standing on the far side of the hill.
+    const base: V3 = [FX, 0, FZ]
+    const [bx, by] = project(base, pr)
+    c.circle(base[0], base[2], 0.06, 0, 12)
+    c.line2(bx, by, bx, by - 22, 15)
+    const hy = by - 28
+    for (let k = 0; k < 64; k++) {
+      const a0 = (k / 64) * 2 * Math.PI
+      const a1 = ((k + 1) / 64) * 2 * Math.PI
+      c.line2(bx + 6 * Math.cos(a0), hy + 6 * Math.sin(a0), bx + 6 * Math.cos(a1), hy + 6 * Math.sin(a1), 15)
+    }
+  }
+  if (kind === 'ghost') {
+    // Where the friend was: a dashed ghost ring with a faint centre.
+    c.circle(FX, FZ, 0.16, 0, 11, { dash: 10 })
+    c.point([FX, 0, FZ], 2, 6)
+  }
+  return c.px
+}
+
 // ---------- PNG output ----------
 
 /** Encode a 16-level image (values 0..15) as an 8-bit greyscale PNG (0, 17, ..., 255). */
@@ -368,6 +595,7 @@ const FONT: Record<string, string> = {
   A: '010101111101101', D: '110101101101110', E: '111100110100111', F: '111100110100100',
   G: '111100101101111', I: '111010010010111', L: '100100100100111', N: '101111111111101',
   P: '111101111100100', R: '110101110101101', U: '101101101101111',
+  C: '111100100100111', H: '101101111101101', O: '111101101101111', S: '111100111001111', T: '111010010010010',
 }
 
 function sheet(cells: { img: Uint8Array; label: string }[], cols: number, file: string): void {
@@ -416,8 +644,7 @@ const two = (n: number) => String(n).padStart(2, '0')
 const degLabel = (i: number) => `${two(i)}  ${String(Math.floor(i * 22.5)).padStart(3, '0')} DEG`
 
 rmSync(ASSETS, { recursive: true, force: true })
-mkdirSync(join(ASSETS, 'solid'), { recursive: true })
-mkdirSync(join(ASSETS, 'code'), { recursive: true })
+for (const dir of ['solid', 'code', 'contour', 'pic']) mkdirSync(join(ASSETS, dir), { recursive: true })
 mkdirSync(DOCS, { recursive: true })
 
 // Solid: 48 x 40 logical pixels, scaled x3.
@@ -445,14 +672,39 @@ const ringBuf = rasterise(ring, codePr)
 const codeRing = renderCode(ringBuf, layoutMarks(ringBuf, 99, false), edges(ringBuf), 'full')
 writeFileSync(join(ASSETS, 'code', 'ring.png'), toPng(codeRing))
 
+// Contour (default): same projector and rotations as "code".
+const contour = arrowModels.map((m, i) => {
+  const b = rasterise(m, codePr)
+  const parts = contourParts(b, i + 1)
+  const e = edges(b)
+  const frames = {} as Record<CodeFrame, Uint8Array>
+  for (const f of FRAMES) {
+    frames[f] = renderContour(b, parts, e, f)
+    writeFileSync(join(ASSETS, 'contour', `arrow-${two(i)}-${f}.png`), toPng(frames[f]))
+  }
+  return frames
+})
+const contourRing = compassRing(codePr)
+writeFileSync(join(ASSETS, 'contour', 'ring.png'), toPng(contourRing))
+
+// Still pictures for screens without an arrow (style-independent).
+const PICTURES: Picture[] = ['hill', 'hill-pin', 'close', 'ghost']
+const pictures = PICTURES.map((p) => {
+  const img = picture(p, codePr)
+  writeFileSync(join(ASSETS, 'pic', `${p}.png`), toPng(img))
+  return img
+})
+
 // Previews.
-sheet([...code.map((f, i) => ({ img: f.full, label: degLabel(i) })), { img: codeRing, label: 'RING' }], 4, join(DOCS, 'arrows-preview.png'))
-sheet([...solid.map((img, i) => ({ img, label: degLabel(i) })), { img: solidRing, label: 'RING' }], 4, join(DOCS, 'arrows-solid-preview.png'))
+sheet([...contour.map((f, i) => ({ img: f.full, label: degLabel(i) })), { img: contourRing, label: 'RING' }], 4, join(DOCS, 'arrows-preview.png'))
 sheet(
-  [0, 2, 8, 12].flatMap((d) => FRAMES.map((f) => ({ img: code[d][f], label: `${two(d)} ${f.toUpperCase()}` }))),
+  [0, 2, 8, 12].flatMap((d) => FRAMES.map((f) => ({ img: contour[d][f], label: `${two(d)} ${f.toUpperCase()}` }))),
   6,
   join(DOCS, 'arrows-anim-preview.png'),
 )
+sheet(pictures.map((img, k) => ({ img, label: PICTURES[k].toUpperCase().replace('-', ' ') })), 4, join(DOCS, 'pictures-preview.png'))
+sheet([...code.map((f, i) => ({ img: f.full, label: degLabel(i) })), { img: codeRing, label: 'RING' }], 4, join(DOCS, 'arrows-code-preview.png'))
+sheet([...solid.map((img, i) => ({ img, label: degLabel(i) })), { img: solidRing, label: 'RING' }], 4, join(DOCS, 'arrows-solid-preview.png'))
 
 // App icon: 24 x 24 greyscale arrow (Even Hub expects a monochrome public/icon.png).
 {
@@ -473,7 +725,7 @@ sheet(
 }
 
 // Report sizes.
-for (const style of ['code', 'solid']) {
+for (const style of ['contour', 'code', 'solid', 'pic']) {
   const sizes = readdirSync(join(ASSETS, style)).map((f) => statSync(join(ASSETS, style, f)).size)
   const total = sizes.reduce((s, x) => s + x, 0)
   console.log(`${style}: ${sizes.length} images ${OUT_W}x${OUT_H}, ${Math.min(...sizes)}-${Math.max(...sizes)} bytes each, ${total} bytes total`)

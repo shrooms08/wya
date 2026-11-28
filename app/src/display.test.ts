@@ -18,7 +18,7 @@ vi.mock('@evenrealities/even_hub_sdk', () => {
   }
 })
 
-import { imageKey, type AnimFrame, type ArrowImage } from './arrows'
+import { imageKey, PICTURES, type AnimFrame, type ArrowImage, type ArrowStyle } from './arrows'
 import { GlassesDisplay, type AnimMode } from './display'
 import type { Frame } from './screens'
 
@@ -26,10 +26,11 @@ import type { Frame } from './screens'
 const KEYS: string[] = []
 const FRAMES: AnimFrame[] = ['a1', 'a2', 'full', 'p1', 'p2', 'p3']
 for (let d = 0; d < 16; d++) {
-  for (const f of FRAMES) KEYS.push(imageKey('code', d, f))
+  for (const f of FRAMES) KEYS.push(imageKey('code', d, f), imageKey('contour', d, f))
   KEYS.push(imageKey('solid', d, 'full'))
 }
-KEYS.push(imageKey('code', 'ring', 'full'), imageKey('solid', 'ring', 'full'))
+KEYS.push(imageKey('code', 'ring', 'full'), imageKey('contour', 'ring', 'full'), imageKey('solid', 'ring', 'full'))
+for (const p of PICTURES) KEYS.push(imageKey('contour', p, 'full'))
 const IMAGES = new Map(KEYS.map((k, i) => [k, [i]]))
 
 /** Fake bridge: writes take time (Bluetooth), and any overlap or image-during-build is recorded. */
@@ -68,12 +69,12 @@ function fakeBridge() {
       return 'success'
     }),
   }
-  const images = () => log.filter((e) => /^(code|solid)\//.test(e.what))
+  const images = () => log.filter((e) => /^(contour|code|solid|pic)\//.test(e.what))
   return { bridge, log, images, what: () => log.map((e) => e.what) }
 }
 
 const arrow = (image: ArrowImage, line3 = 'updated 10 s ago'): Frame => ({ layout: 'arrow', texts: ['ADA', '150 m', line3], image })
-const opts = (anim: AnimMode, style: 'code' | 'solid' = 'code') => ({ style, anim })
+const opts = (anim: AnimMode, style: ArrowStyle = 'code') => ({ style, anim })
 const run = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 let fake: ReturnType<typeof fakeBridge>
@@ -147,6 +148,31 @@ describe('turn animation', () => {
     d.show(arrow(3), opts('turn', 'solid'))
     await run(5000)
     expect(fake.images().map((e) => e.what)).toEqual(['code/ring/full', 'solid/03/full'])
+  })
+
+  it('contour style animates like code: assemble on a new direction, then pulses', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    d.show(arrow(2), opts('pulse', 'contour'))
+    await run(4500)
+    expect(fake.images().map((e) => e.what).slice(0, 7)).toEqual([
+      'contour/02/a1', 'contour/02/a2', 'contour/02/full', 'contour/02/p1', 'contour/02/p2', 'contour/02/p3', 'contour/02/full',
+    ])
+    expect(fake.what()).not.toContain('OVERLAP')
+  })
+
+  it('a still picture is sent once when its screen appears, never repeated or animated', async () => {
+    const d = new GlassesDisplay(fake.bridge as never, IMAGES)
+    const pic = (image: ArrowImage, title: string): Frame => ({ layout: 'arrow', texts: [title, 'Send your link', ''], image })
+    d.show(pic('hill', 'WYA'), opts('pulse', 'contour'))
+    await run(20_000)
+    expect(fake.images().map((e) => e.what)).toEqual(['pic/hill/full'])
+    d.show(pic('hill', 'WYA'), opts('turn', 'code')) // a style change does not resend a picture
+    await run(5000)
+    d.show(pic('hill-pin', 'ADA'), opts('pulse', 'contour'))
+    await run(20_000)
+    expect(fake.images().map((e) => e.what)).toEqual(['pic/hill/full', 'pic/hill-pin/full'])
+    expect(d.imageSends).toBe(2)
+    expect(fake.what()).not.toContain('IMAGE DURING BUILD')
   })
 
   it('screens without an arrow send no images', async () => {

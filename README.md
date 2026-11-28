@@ -83,6 +83,7 @@ One press or one short gesture does the common thing. The wearer never types.
 ## What the glasses show
 
 The display is 576 × 288, monochrome green. The arrow is a 144 × 120 image on the left, with three text lines to its right.
+Four screens without an arrow show a small still picture in the same place (sent once when the screen appears): a contour hill with a "you" ring (no link yet, waiting for a friend), the same hill with a hollow pin (paired, waiting for location), two markers with ripple rings (close), and the hill with a dashed ghost ring (stopped sharing).
 
 | Screen | When it appears |
 |---|---|
@@ -104,11 +105,12 @@ The display is 576 × 288, monochrome green. The arrow is a 144 × 120 image on 
 **The arrow:**
 
 - It points 16 ways (8 can be chosen), with a little hysteresis so it doesn't flicker at a boundary.
-- It is built from small glowing marks with a bright outline, and assembles in three quick frames when the direction changes.
+- Its default "contour" style is a crisp 2-pixel outline with nested contour lines on the top face (each one dimmer) and strata lines on the sides. It assembles in three quick frames when the direction changes: part of the outline, then the outline with half the contours, then all of it.
+- With no direction yet it shows a compass ring with tick marks and a centre point.
 - Images are only sent when the direction changes, and text only when it changes.
-- A text-arrow fallback (↑ ↗ → …) and the earlier solid arrow are available in the phone page's Developer section.
+- A text-arrow fallback (↑ ↗ → …), the earlier "code" arrow (small glowing marks) and the solid arrow are available in the phone page's Developer section.
 
-Previews: [docs/arrows-preview.png](docs/arrows-preview.png), [docs/arrows-anim-preview.png](docs/arrows-anim-preview.png).
+Previews: [contour arrows](docs/arrows-preview.png), [animation frames](docs/arrows-anim-preview.png), [still pictures](docs/pictures-preview.png), [code arrows](docs/arrows-code-preview.png), [solid arrows](docs/arrows-solid-preview.png).
 
 ## Architecture
 
@@ -131,7 +133,7 @@ Previews: [docs/arrows-preview.png](docs/arrows-preview.png), [docs/arrows-anim-
   - Positions are timed by Telegram's timestamps, so a backlog after downtime resolves correctly.
   - A weak fix (worse than 50 m) doesn't replace a good one less than 2 minutes old.
   - A share is marked stopped when Telegram ends it, or when its live period runs out.
-- **Tests:** 153 unit tests in the app (`cd app && npm test`): geometry, heading, arrow choice, display queue, gestures, sessions, API client. The server has offline tests with 116 checks (`cd server && npm test`), fed fake Telegram updates with no network: weak fixes, backlog after downtime, friend messages, replies and rate limits, wearer keys, the pairing rule, link management, expiry, logs, CORS and restarts. CI (GitHub Actions) typechecks, tests and builds both on every push.
+- **Tests:** 178 unit tests in the app (`cd app && npm test`): geometry, heading, arrow choice, image files, display queue, gestures, sessions, API client, and the phone page in every state. The server has offline tests with 116 checks (`cd server && npm test`), fed fake Telegram updates with no network: weak fixes, backlog after downtime, friend messages, replies and rate limits, wearer keys, the pairing rule, link management, expiry, logs, CORS and restarts. CI (GitHub Actions) typechecks, tests and builds both on every push.
 
 ## Privacy and security
 
@@ -176,6 +178,7 @@ Previews: [docs/arrows-preview.png](docs/arrows-preview.png), [docs/arrows-anim-
 | Position accuracy varies from about 4 m to 100 m | Phone GPS indoors and between buildings | Fixes worse than 50 m are shown as "about *distance*" with "weak signal", and don't replace a recent good fix. |
 | In the simulator, the wearer's position and heading are simulated | The simulator supports neither phone location nor the IMU | The Developer section on the phone page sets the position, turn and walk. The friend's location is real Telegram data from the server. |
 | Not yet verified on physical glasses | We tested in the Even Hub simulator only | Not yet checked: the arrow image format (sent as PNG; raw 4-bit grey also rendered correctly in the simulator and could replace it), pulse-animation load on Bluetooth (the default animation is the lighter "turn"), long press versus the system menu, copying the link, and phone location (if it fails, the app falls back to the simulated position and says why). |
+| The thin contour lines are verified in the simulator only | The simulator shows the 16 grey levels exactly; physical glasses may render dim, one-pixel lines fainter | The outline that carries the direction is 2 pixels at full brightness. If the inner lines look too faint on real glasses, switch the arrow style to "solid" in the Developer section (or set `ARROW_STYLE` in `app/src/config.ts`). |
 | The packaged app's web origin is not documented | The Even Hub docs don't say what origin a packaged app sends | The server allows the origin through `ALLOWED_ORIGINS`, and logs any origin it refuses. The wearer key, not CORS, is the protection. |
 | Some state is kept in memory only | Privacy: positions and messages never touch disk | After a server restart, pairings are kept (on disk) and the friend's position returns with their next live-location update. |
 | One server instance | A Telegram bot can be long-polled by one process at a time | Fine at hackathon scale. A webhook would allow more instances later. |

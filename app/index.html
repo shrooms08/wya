@@ -125,10 +125,10 @@
       .hint .icon { color: var(--color-text-muted) }
 
       .glasses { display: flex; flex-direction: column; gap: var(--space-3) }
-      .glasses__display { aspect-ratio: 2/1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-6); padding: 0 var(--space-8); background: var(--color-glass); border: 1px solid var(--color-rule); border-radius: var(--radius-md); color: var(--color-accent); overflow: hidden }
+      .glasses__display { aspect-ratio: 2/1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-5); padding: 0 var(--space-6); background: var(--color-glass); border: 1px solid var(--color-rule); border-radius: var(--radius-md); color: var(--color-accent); overflow: hidden }
       .glasses__display--text { grid-template-columns: 1fr }
       .glasses__arrow { width: 60px; height: 60px; transition: transform .2s }
-      .glasses__picture { position: relative; width: 72px; height: 60px; isolation: isolate }
+      .glasses__picture { position: relative; width: 96px; height: 80px; isolation: isolate }
       .glasses__picture img { display: block; width: 100%; height: 100%; image-rendering: pixelated }
       /* The glasses are green on black: tint the grey image the same way. */
       .glasses__picture::after { content: ""; position: absolute; inset: 0; background: var(--color-accent); mix-blend-mode: multiply }
@@ -136,6 +136,7 @@
       .glasses__name { font-size: var(--text-sm); letter-spacing: .18em }
       .glasses__dist { font-size: 34px; line-height: 1; letter-spacing: -.03em }
       .glasses__dist--long { font-size: 24px }
+      .glasses__body { font-size: var(--text-md); line-height: 1.3 }
       .glasses__line { font-size: var(--text-xs); opacity: .8 }
       .glasses__display--text .glasses__dist { font-size: var(--text-lg); line-height: 1.3; letter-spacing: 0 }
 
@@ -289,7 +290,7 @@
               </div>
               <label class="dev__row"><span class="dev__label">Walk 1.4 m/s</span><input id="walk" class="switch" type="checkbox" disabled /></label>
               <div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup" aria-label="Arrow steps"><label class="seg__opt"><input class="seg__input" type="radio" name="steps" value="16" /><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps" value="8" /><span class="seg__label">8</span></label></div></div>
-              <div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup" aria-label="Arrow style"><label class="seg__opt"><input class="seg__input" type="radio" name="style" value="code" /><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style" value="solid" /><span class="seg__label">Solid</span></label></div></div>
+              <div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup" aria-label="Arrow style"><label class="seg__opt"><input class="seg__input" type="radio" name="style" value="contour" /><span class="seg__label">Contour</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style" value="code" /><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style" value="solid" /><span class="seg__label">Solid</span></label></div></div>
               <div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup" aria-label="Arrow render"><label class="seg__opt"><input class="seg__input" type="radio" name="render" value="image" /><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render" value="text" /><span class="seg__label">Text</span></label></div></div>
               <div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup" aria-label="Animation"><label class="seg__opt"><input class="seg__input" type="radio" name="anim" value="off" /><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim" value="turn" /><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim" value="pulse" /><span class="seg__label">Pulse</span></label></div></div>
               <p id="readout" class="dev__readout"></p>

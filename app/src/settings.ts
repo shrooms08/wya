@@ -1,4 +1,4 @@
-import type { ArrowStyle } from './arrows'
+import { ARROW_STYLES, type ArrowStyle } from './arrows'
 import { ARROW_ANIM, ARROW_RENDER, ARROW_STEPS, ARROW_STYLE } from './config'
 import type { ArrowSteps } from './direction'
 import type { AnimMode } from './display'
@@ -22,7 +22,7 @@ function load(): Settings {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Settings> | null
     if (saved?.arrowSteps === 8 || saved?.arrowSteps === 16) s.arrowSteps = saved.arrowSteps
     if (saved?.arrowRender === 'image' || saved?.arrowRender === 'text') s.arrowRender = saved.arrowRender
-    if (saved?.arrowStyle === 'code' || saved?.arrowStyle === 'solid') s.arrowStyle = saved.arrowStyle
+    if (saved?.arrowStyle && ARROW_STYLES.includes(saved.arrowStyle)) s.arrowStyle = saved.arrowStyle
     if (saved?.arrowAnim === 'off' || saved?.arrowAnim === 'turn' || saved?.arrowAnim === 'pulse') s.arrowAnim = saved.arrowAnim
   } catch {
     // storage unavailable: defaults

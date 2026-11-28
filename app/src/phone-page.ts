@@ -88,9 +88,12 @@ export function renderPhonePage(view: PhoneView, session: StoredSession | null, 
       box.replaceChildren(
         ...g.lines.map((line, i) => {
           const span = document.createElement('span')
-          // Arrow layout: name, distance, status line. Text layout: title, then body.
-          span.className = i === 0 ? 'glasses__name' : i === 1 || g.layout === 'plain' ? 'glasses__dist' : 'glasses__line'
-          if (i === 1 && g.layout === 'arrow' && line.length > 7) span.classList.add('glasses__dist--long')
+          // Arrow layout: name, distance, status line.
+          // Text layout: title, then body. Picture screens: title, then sentences.
+          const arrowLines = g.arrowDeg !== null || g.picture === 'ring'
+          span.className =
+            i === 0 ? 'glasses__name' : !arrowLines && g.layout === 'arrow' ? 'glasses__body' : i === 1 || g.layout === 'plain' ? 'glasses__dist' : 'glasses__line'
+          if (i === 1 && arrowLines && line.length > 7) span.classList.add('glasses__dist--long')
           span.textContent = line
           return span
         }),
