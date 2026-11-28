@@ -48,6 +48,8 @@ export interface HttpDeps {
   trustProxy?: boolean;
   /** Per-second limits (defaults 20 per IP, 2 state polls per key). Tests may raise them. */
   limits?: { ipPerSecond?: number; statePerSecond?: number };
+  /** Readiness (Telegram connected). While not ok, /health answers 503 and /api/* is refused. */
+  status?: () => { ok: boolean; telegram: string };
 }
 
 const BODY_LIMIT_BYTES = 4 * 1024;
@@ -156,7 +158,15 @@ export function createHttpApp(deps: HttpDeps): Hono<Env> {
   };
 
   // ---------- Routes ----------
-  app.get("/health", (c) => c.json({ ok: true }));
+  const readiness = deps.status ?? (() => ({ ok: true, telegram: "ok" }));
+  app.get("/health", (c) => {
+    const s = readiness();
+    return c.json({ ok: s.ok, telegram: s.telegram }, s.ok ? 200 : 503);
+  });
+  app.use("/api/*", async (c, next) => {
+    if (!readiness().ok) return c.json({ ok: false, error: "not_ready", message: "The server is starting. Try again shortly." }, 503);
+    await next();
+  });
 
   app.post("/api/session", async (c) => {
     const body = await readJson(c.req.raw);
