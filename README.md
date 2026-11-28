@@ -6,7 +6,7 @@ Wya is an app for Even Realities G2 glasses that shows an arrow and the distance
 
 Demo video: TBA
 
-Download: [Wya 0.1.0 (hackathon build)](https://github.com/shrooms08/wya/releases/tag/v0.1.0) · Live server: `https://wya-production-1804698f.up.railway.app` · Telegram bot: [@wya_g2_bot](https://t.me/wya_g2_bot)
+Download: [Wya 0.1.1 (hackathon build)](https://github.com/shrooms08/wya/releases/tag/v0.1.1) · Live server: `https://wya-production-1804698f.up.railway.app` · Telegram bot: [@wya_g2_bot](https://t.me/wya_g2_bot)
 
 Built for the Heads Up: Even Realities Hackathon (DoraHacks), Track 01 Messaging & News, with a Telegram integration at its core.
 
@@ -207,7 +207,7 @@ The live server is `https://wya-production-1804698f.up.railway.app` and its bot 
 **(c) Real G2 glasses**
 
 1. `git clone https://github.com/shrooms08/wya.git && cd wya/app && npm install`
-2. `npm run pack` (writes `out.ehpk`, which talks to the live server only). The same file is attached to the [v0.1.0 release](https://github.com/shrooms08/wya/releases/tag/v0.1.0) as `wya-0.1.0.ehpk`.
+2. `npm run pack` (writes `out.ehpk`, which talks to the live server only). The same file is attached to the [v0.1.1 release](https://github.com/shrooms08/wya/releases/tag/v0.1.1) as `wya-0.1.1.ehpk`.
 3. `npx evenhub login`
 4. `npx evenhub create out.ehpk --name Wya --tagline "Follow the arrow to your friend"` (for later versions: `npx evenhub upload out.ehpk -m "what changed"`)
 5. In the Even Realities phone app: **Me → Apps → Private builds → Wya → Install**, then open Wya from the app's Even Hub tab.
