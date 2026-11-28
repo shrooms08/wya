@@ -10,7 +10,8 @@
       "name": "network",
       "desc": "Talks to the Wya server to see where your friend is and send your replies.",
       "whitelist": [
-        "http://localhost:8787"
+        "http://localhost:8787",
+        "https://wya-production-1804698f.up.railway.app"
       ]
     },
     {

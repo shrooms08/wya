@@ -9,7 +9,32 @@ import { createSession, deleteSession, rotateLink, unpairFriend, type CreatedSes
 
 export type StoredSession = CreatedSession
 
-const KEY = 'wya.session'
+/** Storage key before sessions were kept per server (Phase 5A, always the local server). */
+export const LEGACY_SESSION_KEY = 'wya.session'
+
+/**
+ * One stored session per server, so a local session and a live session never overwrite
+ * each other or get sent to the wrong server.
+ */
+export function sessionKey(apiBase: string): string {
+  let origin = apiBase
+  try {
+    origin = new URL(apiBase).origin
+  } catch {
+    // keep as given
+  }
+  return `wya.session@${origin}`
+}
+
+/** "local" for localhost / LAN development servers, otherwise "live". */
+export function serverKind(apiBase: string): 'local' | 'live' {
+  try {
+    const { hostname } = new URL(apiBase)
+    return /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(hostname) ? 'local' : 'live'
+  } catch {
+    return 'live'
+  }
+}
 
 /** Minimal async key-value storage. */
 export interface KeyValueStore {
@@ -102,16 +127,27 @@ const failure = (err: unknown, fallback: string): Result => ({
  * Onboarding and link management. `session` is null until the wearer creates a link
  * (onboarding), and becomes null again on "Start over" or when the server answers 401.
  */
+export interface SessionOptions {
+  /** Storage key for this server's session (see sessionKey). */
+  key?: string
+  /** Adopt a session saved under the old shared key (only for the server it belonged to). */
+  adoptLegacy?: boolean
+}
+
 export class SessionController {
   session: StoredSession | null = null
   private readonly store: KeyValueStore
   private readonly api: SessionApi
   private readonly onChange: () => void
+  private readonly key: string
+  private readonly adoptLegacy: boolean
 
-  constructor(store: KeyValueStore, api: SessionApi, onChange: () => void = () => {}) {
+  constructor(store: KeyValueStore, api: SessionApi, onChange: () => void = () => {}, options: SessionOptions = {}) {
     this.store = store
     this.api = api
     this.onChange = onChange
+    this.key = options.key ?? LEGACY_SESSION_KEY
+    this.adoptLegacy = options.adoptLegacy ?? false
   }
 
   get storageKind(): KeyValueStore['kind'] {
@@ -121,7 +157,16 @@ export class SessionController {
   /** Load the stored session (if any). Corrupt data counts as none. */
   async init(): Promise<void> {
     try {
-      const parsed: unknown = JSON.parse((await this.store.get(KEY)) ?? 'null')
+      let raw = await this.store.get(this.key)
+      if (!raw && this.adoptLegacy && this.key !== LEGACY_SESSION_KEY) {
+        // One-time move of a Phase 5A session (always made against the local server).
+        raw = await this.store.get(LEGACY_SESSION_KEY)
+        if (raw) {
+          await this.store.set(this.key, raw)
+          await this.store.remove(LEGACY_SESSION_KEY)
+        }
+      }
+      const parsed: unknown = JSON.parse(raw ?? 'null')
       this.session = isSession(parsed) ? parsed : null
     } catch {
       this.session = null
@@ -131,8 +176,8 @@ export class SessionController {
 
   private async save(s: StoredSession | null): Promise<void> {
     this.session = s
-    if (s) await this.store.set(KEY, JSON.stringify(s))
-    else await this.store.remove(KEY)
+    if (s) await this.store.set(this.key, JSON.stringify(s))
+    else await this.store.remove(this.key)
     this.onChange()
   }
 

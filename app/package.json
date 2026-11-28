@@ -5,14 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:live": "vite --mode live",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "pack": "npm run build && node scripts/check-whitelist.ts && evenhub pack app.json dist",
+    "pack": "npm run build && node scripts/prepare-pack.ts && evenhub pack build/app.json dist",
     "simulate": "evenhub-simulator --automation-port 9898 http://localhost:5173",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "arrows": "node scripts/generate-arrows.ts",
-    "check:whitelist": "node scripts/check-whitelist.ts"
+    "check:pack": "node scripts/prepare-pack.ts"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16"

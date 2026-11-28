@@ -2,6 +2,35 @@
 
 Where you at? Follow the arrow. Even G2 app for the Heads Up hackathon.
 
+## Run it
+
+The live server is **https://wya-production-1804698f.up.railway.app** and its Telegram bot is **[@wya_g2_bot](https://t.me/wya_g2_bot)**. You need Node.js 22 or newer.
+
+**(a) Simulator against the live server (quickest, for judges)**
+
+1. `git clone https://github.com/shrooms08/wya.git && cd wya/app`
+2. `npm install`
+3. `npm run dev:live` (keep it running)
+4. In a second terminal: `npm run simulate`
+5. In the simulator's phone window, enter your name and tap **Create my link**. Open the link on a phone with Telegram (it opens @wya_g2_bot), tap Start, and share your live location. Use **Simulator controls** on the phone page to place yourself and walk; the glasses window shows the arrow and the distance.
+
+**(b) Simulator against a local server with your own bot**
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. `cd wya/server && npm install && cp .env.example .env`, then paste the token into `TELEGRAM_BOT_TOKEN` in `server/.env`.
+3. `npm run dev` (server on port 8787, keep it running)
+4. In a second terminal: `cd wya/app && npm install && npm run dev`
+5. In a third terminal: `cd wya/app && npm run simulate`, then create your link as in (a). The page shows "Server: local".
+
+**(c) Real G2 glasses with the packaged build**
+
+1. `cd wya/app && npm install && npm run pack` (writes `out.ehpk`, which talks to the live server only)
+2. `npx evenhub login`
+3. `npx evenhub create out.ehpk --name Wya --tagline "Follow the arrow to your friend"` (for later versions: `npx evenhub upload out.ehpk -m "what changed"`)
+4. In the Even Realities phone app: **Me → Apps → Private builds → Wya → Install**, then open Wya from the app's Even Hub tab.
+
+For quick tests on real glasses without packaging: `npm run dev:live`, then `npx evenhub qr --url http://<your-computer's-LAN-IP>:5173` and scan it in the Even app (Even Hub tab → Scan QR, with Developer Mode on).
+
 ## What existed before Nov 23
 
 Nothing. The project starts from the official [evenhub-templates/minimal](https://github.com/even-realities/evenhub-templates/tree/main/minimal) scaffold.

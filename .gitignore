@@ -14,3 +14,4 @@ server/data/
 
 # App build settings (no secrets): tracked on purpose
 !app/.env.production
+!app/.env.live

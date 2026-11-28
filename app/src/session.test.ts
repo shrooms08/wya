@@ -108,3 +108,52 @@ describe('with a session', () => {
     expect(c.session?.wearerKey).toBe(KEY)
   })
 })
+
+describe('one stored session per server', () => {
+  const LOCAL = 'http://localhost:8787'
+  const LIVE = 'https://wya-production-1804698f.up.railway.app'
+
+  it('keys differ per server, and the server kind is labelled', async () => {
+    const { sessionKey, serverKind } = await import('./session')
+    expect(sessionKey(LOCAL)).toBe('wya.session@http://localhost:8787')
+    expect(sessionKey(`${LIVE}/`)).toBe(`wya.session@${LIVE}`)
+    expect(sessionKey(LOCAL)).not.toBe(sessionKey(LIVE))
+    expect(serverKind(LOCAL)).toBe('local')
+    expect(serverKind('http://192.168.1.20:8787')).toBe('local')
+    expect(serverKind(LIVE)).toBe('live')
+  })
+
+  it('a local and a live session on the same phone never overwrite each other', async () => {
+    const { sessionKey } = await import('./session')
+    const store = memoryStore()
+    const local = new SessionController(store, fakeApi({ create: vi.fn(async () => ({ ...CREATED, code: 'LOCAL222' })) }), () => {}, { key: sessionKey(LOCAL) })
+    const live = new SessionController(store, fakeApi({ create: vi.fn(async () => ({ ...CREATED, code: 'LIVE3333', wearerKey: 'L'.repeat(43) })) }), () => {}, { key: sessionKey(LIVE) })
+    await local.init()
+    await live.init()
+    await local.create('Minos')
+    await live.create('Minos')
+    const reloadedLocal = new SessionController(store, fakeApi(), () => {}, { key: sessionKey(LOCAL) })
+    const reloadedLive = new SessionController(store, fakeApi(), () => {}, { key: sessionKey(LIVE) })
+    await reloadedLocal.init()
+    await reloadedLive.init()
+    expect(reloadedLocal.session?.code).toBe('LOCAL222')
+    expect(reloadedLive.session?.code).toBe('LIVE3333')
+    await reloadedLive.startOver()
+    await reloadedLocal.init()
+    expect(reloadedLocal.session?.code).toBe('LOCAL222') // starting over on live leaves local alone
+  })
+
+  it('an old shared-key session moves to the local server only, never to live', async () => {
+    const { sessionKey, LEGACY_SESSION_KEY } = await import('./session')
+    const store = memoryStore()
+    await store.set(LEGACY_SESSION_KEY, JSON.stringify(CREATED))
+    const live = new SessionController(store, fakeApi(), () => {}, { key: sessionKey(LIVE), adoptLegacy: false })
+    await live.init()
+    expect(live.session).toBeNull()
+    const local = new SessionController(store, fakeApi(), () => {}, { key: sessionKey(LOCAL), adoptLegacy: true })
+    await local.init()
+    expect(local.session).toEqual(CREATED)
+    expect(await store.get(LEGACY_SESSION_KEY)).toBeNull()
+    expect(await store.get(sessionKey(LOCAL))).not.toBeNull()
+  })
+})

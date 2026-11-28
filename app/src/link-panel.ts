@@ -131,3 +131,8 @@ export function updateLinkPanel(session: StoredSession | null, snapshot: Snapsho
   $('status').textContent = statusLine(s)
   $<HTMLButtonElement>('unpair').disabled = !s?.paired
 }
+
+/** Small "Server: local" / "Server: live" line on the phone page. */
+export function showServerLabel(kind: 'local' | 'live'): void {
+  $('server-label').textContent = `Server: ${kind}`
+}

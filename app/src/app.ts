@@ -8,11 +8,11 @@ import { initialBearingDeg } from './geo'
 import { InteractionController, type Gesture } from './interaction'
 import { displayName } from './name'
 import { getHeading, initHeading, subscribe as subscribeHeading } from './heading'
-import { initLinkPanel, updateLinkPanel } from './link-panel'
+import { initLinkPanel, showServerLabel, updateLinkPanel } from './link-panel'
 import { fillInputs, initPanel, updatePanel, type Readout } from './panel'
 import { attachBridge, getPosition, getSimulatedPosition, restoreSource, subscribe as subscribePosition } from './position'
 import { computeScreen, friendPosition, toFrame, type Frame } from './screens'
-import { serverApi, SessionController, sdkStore, webStore, type KeyValueStore } from './session'
+import { serverApi, serverKind, SessionController, sdkStore, sessionKey, webStore, type KeyValueStore } from './session'
 import { getSettings, subscribe as subscribeSettings } from './settings'
 
 /** Glasses events -> gestures (press, double press, swipe up/down, long press). */
@@ -40,18 +40,26 @@ function bridgeWithin(ms: number): Promise<EvenAppBridge | null> {
 export async function startApp({ apiBase = API_BASE, store }: AppOptions = {}): Promise<void> {
   // The wearer key lives in the Even app's storage (SDK) when available, else localStorage.
   const earlyBridge = await bridgeWithin(1500)
-  const sessions = new SessionController(store ?? (earlyBridge ? sdkStore(earlyBridge) : webStore()), serverApi(apiBase), () => {
-    if (!sessions.session) snapshot = null
-    updateLinkPanel(sessions.session, snapshot)
-    render()
-  })
+  const kind = serverKind(apiBase)
+  const sessions = new SessionController(
+    store ?? (earlyBridge ? sdkStore(earlyBridge) : webStore()),
+    serverApi(apiBase),
+    () => {
+      if (!sessions.session) snapshot = null
+      updateLinkPanel(sessions.session, snapshot)
+      render()
+    },
+    // One session per server; a Phase 5A session belonged to the local server.
+    { key: sessionKey(apiBase), adoptLegacy: kind === 'local' },
+  )
+  showServerLabel(kind)
 
   let snapshot: Snapshot | null = null
   let connected = true // until the first poll says otherwise ("Connecting")
   let display: GlassesDisplay | null = null
   // Arrow sector with hysteresis; reset when the step count changes or there is no direction.
   let arrow: { steps: ArrowSteps; sector: number } | null = null
-  const SHOWN_KEY = 'wya.shownMessageId'
+  const SHOWN_KEY = `wya.shownMessageId@${sessionKey(apiBase).split('@')[1]}`
   const interaction = new InteractionController({
     send: async (key) => {
       const s = sessions.session

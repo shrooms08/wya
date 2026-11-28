@@ -1,10 +1,12 @@
 // App configuration.
 //
 // API_BASE comes from the Vite environment variable VITE_API_BASE:
-//   development: http://localhost:8787 (default; override in app/.env.local)
-//   production:  set in app/.env.production (the production server URL arrives in Phase 5B)
+//   npm run dev       -> http://localhost:8787 (default: the local server and its dev bot)
+//   npm run dev:live  -> the live server (app/.env.live)
+//   npm run build/pack -> the live server (app/.env.production)
 // Every origin used here must also be listed in app.json -> permissions -> network ->
-// whitelist; `npm run pack` checks that (scripts/check-whitelist.ts).
+// whitelist; `npm run pack` checks that and packs a manifest with the live origin only
+// (scripts/prepare-pack.ts).
 // On real glasses "localhost" is the phone itself, so use your computer's LAN address there.
 export const API_BASE: string = (import.meta.env.VITE_API_BASE || 'http://localhost:8787').replace(/\/+$/, '')
 
