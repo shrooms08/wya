@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wya, phone companion states</title>
+<!-- Self-contained: no external requests.
+     Terrain component: <canvas data-wya-terrain data-state="search|paired|live|weak|stale|gone|offline" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7">
+     Change any data attribute at runtime and it redraws. Call WyaTerrain.mount(canvas) for canvases added later. -->
+<style>
+:root{
+  color-scheme:dark;
+  --color-page:#121211;
+  --color-bg:#070707;
+  --color-surface:#0E0E0D;
+  --color-rule:rgba(255,255,255,.10);
+  --color-rule-strong:rgba(255,255,255,.20);
+  --color-text:#EDEDE9;
+  --color-text-muted:#A5A5A0;
+  --color-text-faint:#80807B;
+  --color-accent:#5BFF8F;
+  --color-accent-ink:#03190B;
+  --color-accent-press:#46E87A;
+  --color-accent-glow:rgba(91,255,143,.16);
+  --color-danger:#FF8F84;
+  --color-glass:#000;
+  --terrain-line:#E9E9E4;
+  --terrain-grey:#7A7A76;
+
+  --font-mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --font-sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --text-2xs:11px; --text-xs:12px; --text-sm:14px; --text-md:16px; --text-lg:19px; --text-xl:26px; --text-wordmark:64px; --text-distance:112px;
+  --tracking-label:.14em;
+  --leading-body:1.45;
+
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px; --space-7:32px; --space-8:40px; --space-9:56px;
+  --radius-sm:2px; --radius-md:6px; --radius-screen:28px;
+  --tap-min:44px; --row-h:48px; --button-h:56px;
+  --screen-w:390px; --screen-h:844px; --terrain-h:372px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--color-page);color:var(--color-text);font:var(--text-md)/var(--leading-body) var(--font-sans);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;padding:var(--space-8) var(--space-4) var(--space-9)}
+a{color:var(--color-text)} a:hover{color:var(--color-accent)}
+p,h1,h2,ol{margin:0} ol{padding:0;list-style:none}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--color-text);outline-offset:2px}
+
+.sheet{width:var(--screen-w);margin:0 auto;display:flex;flex-direction:column;gap:var(--space-9)}
+.sheet__head{display:flex;flex-direction:column;gap:var(--space-2)}
+.sheet__title{font:500 var(--text-md)/1.3 var(--font-mono)}
+.sheet__desc{font-size:var(--text-sm);color:var(--color-text-muted);text-wrap:pretty}
+.frame{display:flex;flex-direction:column;gap:var(--space-3)}
+.frame__label{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-3);font:var(--text-xs)/1.3 var(--font-mono)}
+.frame__num{color:var(--color-text-faint)}
+.frame__name{text-transform:uppercase;letter-spacing:var(--tracking-label)}
+.frame__meta{color:var(--color-text-faint);margin-left:auto}
+
+.screen{position:relative;isolation:isolate;overflow:hidden;width:var(--screen-w);min-height:var(--screen-h);background:var(--color-bg);border:1px solid var(--color-rule);border-radius:var(--radius-screen);display:flex;flex-direction:column}
+.screen--crop{min-height:0;height:640px}
+.screen--crop::after{content:"";position:absolute;inset:auto 0 0;height:96px;background:linear-gradient(transparent,var(--color-bg));pointer-events:none;z-index:3}
+.screen--auto{min-height:0}
+.screen__body{position:relative;z-index:1;flex:1;display:flex;flex-direction:column;gap:var(--space-8);padding:0 var(--space-6) var(--space-6);margin-top:calc(var(--space-6) * -1)}
+.screen--auto .screen__body{margin-top:0;padding-top:var(--space-6)}
+
+/* Terrain: canvas component. Fades keep text clear at the top (app bar) and bottom (content). */
+.terrain{position:relative;height:var(--terrain-h);flex:none}
+.terrain__canvas{display:block;width:100%;height:100%}
+.terrain::before,.terrain::after{content:"";position:absolute;left:0;right:0;pointer-events:none}
+.terrain::before{top:0;height:72px;background:linear-gradient(var(--color-bg),transparent)}
+.terrain::after{bottom:0;height:120px;background:linear-gradient(transparent,var(--color-bg) 85%)}
+
+.appbar{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;align-items:center;height:56px;padding:0 var(--space-6)}
+.wordmark{font:600 var(--text-md)/1 var(--font-mono);letter-spacing:-.01em}
+.wordmark--hero{font-size:var(--text-wordmark);font-weight:500;letter-spacing:-.06em}
+
+.label{font:500 var(--text-2xs)/1.2 var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-label);color:var(--color-text-faint)}
+.note{font-size:var(--text-sm);color:var(--color-text-muted)}
+
+.hero{display:flex;flex-direction:column;gap:var(--space-2)}
+.tagline{font-size:var(--text-lg);color:var(--color-text-muted)}
+
+.create{display:flex;flex-direction:column;gap:var(--space-2)}
+.input{height:var(--button-h);width:100%;padding:0;background:none;border:0;border-bottom:1px solid var(--color-rule-strong);border-radius:0;font-size:22px;font-weight:300;color:var(--color-text);outline:none}
+.input::placeholder{color:var(--color-text-faint)}
+.input:focus{border-bottom-color:var(--color-text)}
+.field-hint{font-size:var(--text-sm);color:var(--color-text-muted);margin-bottom:var(--space-5)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);width:100%;min-height:var(--button-h);padding:0 var(--space-5);border:1px solid transparent;border-radius:var(--radius-sm);background:none;font:600 var(--text-md)/1 var(--font-mono);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.btn--primary{background:var(--color-accent);color:var(--color-accent-ink)}
+.btn--primary:active{background:var(--color-accent-press)}
+.btn--secondary{border-color:var(--color-rule-strong);color:var(--color-text)}
+.btn--secondary:active{background:var(--color-surface)}
+.actions{display:flex;flex-direction:column;gap:var(--space-3)}
+.icon{width:20px;height:20px;flex:none}
+.icon--sm{width:16px;height:16px}
+.icon--lg{width:26px;height:26px}
+
+.steps{display:flex;flex-direction:column;gap:var(--space-2)}
+.steps__item{display:grid;grid-template-columns:40px 1fr;align-items:baseline;padding:var(--space-4) 0;border-bottom:1px solid var(--color-rule)}
+.steps__item:last-child{border-bottom:0}
+.steps__num{font:var(--text-xs)/1 var(--font-mono);color:var(--color-text-faint)}
+
+.lead{display:flex;flex-direction:column;gap:var(--space-3)}
+.lead__title{font-size:var(--text-xl);font-weight:400;line-height:1.2;color:var(--color-text-muted);text-wrap:pretty}
+.lead__name{color:var(--color-text)}
+.status{display:flex;align-items:center;gap:10px;min-height:24px;font:var(--text-sm)/1.3 var(--font-mono);color:var(--color-text-muted)}
+.status__mark{width:9px;height:9px;flex:none;border-radius:50%;border:1.5px solid currentColor}
+.status--waiting .status__mark{animation:status-pulse 2.4s ease-in-out infinite}
+.status--live{color:var(--color-text)}
+.status--live .status__mark{background:var(--color-accent);border-color:var(--color-accent);box-shadow:0 0 0 4px var(--color-accent-glow)}
+.status--weak{color:var(--color-text)}
+.status--weak .status__mark{border-color:var(--color-accent);border-style:dashed}
+.status--stale .status__mark{border-color:var(--color-text-faint)}
+@keyframes status-pulse{50%{opacity:.25}}
+.spinner{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--color-rule-strong);border-top-color:var(--color-text-muted);animation:spin 1.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.distance{display:flex;align-items:baseline;gap:var(--space-2);margin:var(--space-1) 0 var(--space-2);font-family:var(--font-mono);font-variant-numeric:tabular-nums;line-height:.9}
+.distance__qual{font-size:var(--text-md);color:var(--color-text-muted);margin-right:var(--space-1)}
+.distance__value{font-size:var(--text-distance);font-weight:200;letter-spacing:-.06em;color:var(--color-accent)}
+.distance__unit{font-size:28px;font-weight:300;color:var(--color-text-muted)}
+.distance--stale .distance__value{color:var(--color-text-muted)}
+
+.linkbox{display:flex;align-items:center;min-height:64px;padding:0 var(--space-4);border:1px solid var(--color-rule-strong);border-radius:var(--radius-sm);font:var(--text-md)/1.4 var(--font-mono);color:var(--color-text);word-break:break-all;user-select:all;-webkit-user-select:all;cursor:text}
+
+.hint{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-5) 0;border-top:1px solid var(--color-rule);border-bottom:1px solid var(--color-rule);font-size:var(--text-lg);line-height:1.3;text-wrap:pretty}
+.hint .icon{color:var(--color-text-muted)}
+
+.glasses{display:flex;flex-direction:column;gap:var(--space-3)}
+.glasses__display{aspect-ratio:2/1;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:var(--space-6);padding:0 var(--space-8);background:var(--color-glass);border:1px solid var(--color-rule);border-radius:var(--radius-md);color:var(--color-accent)}
+.glasses__arrow{width:60px;height:60px}
+.glasses__text{display:flex;flex-direction:column;gap:var(--space-2);font-family:var(--font-mono)}
+.glasses__name{font-size:var(--text-sm);letter-spacing:.18em}
+.glasses__dist{font-size:34px;line-height:1;letter-spacing:-.03em}
+
+.message{display:flex;flex-direction:column;gap:var(--space-2);padding-top:var(--space-5);border-top:1px solid var(--color-rule)}
+.message__text{font-size:var(--text-lg);line-height:1.35}
+.replies{display:flex;flex-direction:column;gap:var(--space-2)}
+.replies__row{display:grid;grid-template-columns:64px 1fr;align-items:center;min-height:var(--tap-min);border-bottom:1px solid var(--color-rule)}
+.replies__row:last-child{border-bottom:0}
+.replies__time{font:var(--text-sm)/1 var(--font-mono);color:var(--color-text-faint);font-variant-numeric:tabular-nums}
+
+.footer{margin-top:auto;display:flex;flex-direction:column;gap:var(--space-6);padding-top:var(--space-6);border-top:1px solid var(--color-rule)}
+.privacy{font-size:var(--text-sm);color:var(--color-text-muted);text-wrap:pretty}
+.manage{display:flex;flex-direction:column}
+.manage .label{margin-bottom:var(--space-1)}
+.manage__item{display:flex;align-items:center;min-height:var(--row-h);padding:0;border:0;border-bottom:1px solid var(--color-rule);background:none;text-align:left;font-size:var(--text-md);color:var(--color-text);cursor:pointer}
+.manage__item:last-child{border-bottom:0}
+.manage__item:active{color:var(--color-text-muted)}
+.manage__item--danger{color:var(--color-danger)}
+.manage__item:disabled{color:var(--color-text-faint);opacity:.6;cursor:default}
+.server{display:flex;align-items:center;gap:var(--space-2);font:var(--text-2xs)/1 var(--font-mono);color:var(--color-text-faint);letter-spacing:.04em}
+.server__dot{width:6px;height:6px;border-radius:50%;background:var(--color-text-muted)}
+.server--offline .server__dot{background:none;border:1px solid var(--color-text-faint)}
+
+.dev{border-top:1px dashed var(--color-rule-strong);border-bottom:1px dashed var(--color-rule-strong)}
+.dev__summary{display:flex;align-items:center;gap:var(--space-3);min-height:var(--row-h);cursor:pointer;list-style:none}
+.dev__summary::-webkit-details-marker{display:none}
+.dev__title{flex:1;font:var(--text-sm)/1 var(--font-mono);color:var(--color-text-muted)}
+.tag{font:500 10px/1 var(--font-mono);letter-spacing:.16em;padding:4px 6px;border:1px solid var(--color-rule-strong);border-radius:var(--radius-sm);color:var(--color-text-muted)}
+.dev__chevron{color:var(--color-text-faint);transition:transform .2s}
+.dev[open] .dev__chevron{transform:rotate(180deg)}
+.dev__body{display:flex;flex-direction:column;gap:var(--space-5);padding:var(--space-2) 0 var(--space-5)}
+.dev__label{font:500 var(--text-2xs)/1.2 var(--font-mono);text-transform:uppercase;letter-spacing:.1em;color:var(--color-text-faint)}
+.dev__row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:var(--tap-min)}
+.dev__coords{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:var(--space-3);align-items:end}
+.dev__field{display:flex;flex-direction:column;gap:var(--space-1)}
+.dev__input{height:var(--tap-min);width:100%;padding:0;background:none;border:0;border-bottom:1px solid var(--color-rule-strong);font:var(--text-sm)/1 var(--font-mono);color:var(--color-text);outline:none}
+.dev__input:focus{border-bottom-color:var(--color-text)}
+.dev__set{min-height:var(--tap-min);min-width:56px;padding:0 var(--space-3);border:1px solid var(--color-rule-strong);border-radius:var(--radius-sm);background:none;font:var(--text-sm)/1 var(--font-mono);cursor:pointer}
+.dev__list{display:flex;flex-direction:column}
+.dev__list .dev__btn{border-bottom:1px solid var(--color-rule)}
+.dev__list .dev__btn:last-child{border-bottom:0}
+.dev__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
+.dev__grid .dev__btn{padding:var(--space-2) var(--space-3);border:1px solid var(--color-rule-strong);border-radius:var(--radius-sm)}
+.dev__btn{min-height:var(--tap-min);padding:0;border:0;background:none;text-align:left;font-size:var(--text-sm);line-height:1.25;color:var(--color-text);cursor:pointer}
+.dev__btn:active{color:var(--color-text-muted)}
+.dev__readout{font:var(--text-2xs)/1.4 var(--font-mono);color:var(--color-text-faint);padding-top:var(--space-3);border-top:1px solid var(--color-rule);word-break:break-word}
+.seg{display:flex;border:1px solid var(--color-rule-strong);border-radius:var(--radius-sm)}
+.seg__opt{display:flex}
+.seg__opt + .seg__opt{border-left:1px solid var(--color-rule-strong)}
+.seg__input{position:absolute;opacity:0;pointer-events:none}
+.seg__label{display:flex;align-items:center;justify-content:center;min-height:var(--tap-min);min-width:var(--tap-min);padding:0 var(--space-3);font:var(--text-xs)/1 var(--font-mono);color:var(--color-text-muted);cursor:pointer}
+.seg__input:checked + .seg__label{background:var(--color-text);color:var(--color-bg)}
+.seg__input:focus-visible + .seg__label{outline:2px solid var(--color-text);outline-offset:-2px}
+.switch{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:48px;height:28px;margin:0;border-radius:14px;border:1px solid var(--color-rule-strong);background:none;cursor:pointer}
+.switch::before{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--color-text-faint);transition:transform .2s}
+.switch:checked{border-color:var(--color-text)}
+.switch:checked::before{transform:translateX(20px);background:var(--color-text)}
+
+@media (prefers-reduced-motion: reduce){
+  .status--waiting .status__mark,.spinner{animation:none}
+  .dev__chevron,.switch::before{transition:none}
+}
+</style>
+</head>
+<body>
+<main class="sheet">
+<header class="sheet__head"><p class="sheet__title">Wya · phone companion</p><p class="sheet__desc">Every state at 390 px. Footer and a collapsed Developer section on each.</p></header>
+<section class="frame" id="s01" aria-label="01 Onboarding">
+<header class="frame__label"><span class="frame__num">01</span><span class="frame__name">Onboarding</span><span class="frame__meta">terrain: search</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="search" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><div class="screen__body">
+<header class="hero"><h1 class="wordmark wordmark--hero">Wya</h1><p class="tagline">Where you at? Follow the arrow.</p></header>
+<form class="create" action="#" onsubmit="return false"><label class="label" for="name-01">Your name</label>
+<input class="input" id="name-01" type="text" placeholder="Tunde" autocomplete="given-name">
+<p class="field-hint">Your friend sees this in Telegram.</p>
+<button class="btn btn--primary" type="submit">Create my link</button></form>
+<section class="steps"><h2 class="label">How it works</h2><ol class="steps__list">
+<li class="steps__item"><span class="steps__num">01</span><span>Send your link.</span></li>
+<li class="steps__item"><span class="steps__num">02</span><span>They share live location in Telegram.</span></li>
+<li class="steps__item"><span class="steps__num">03</span><span>Follow the arrow.</span></li></ol></section>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button" disabled>Unpair friend</button>
+<button class="manage__item" type="button" disabled>New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-01" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-01"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-01" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-01"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-01" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-01"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-01" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-01"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-01"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-01"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-01" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+<section class="frame" id="s02" aria-label="02 Link ready">
+<header class="frame__label"><span class="frame__num">02</span><span class="frame__name">Link ready</span><span class="frame__meta">terrain: search</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="search" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><p class="status status--waiting"><span class="status__mark"></span><span>Waiting for friend</span></p><h1 class="lead__title">Send this to a friend</h1></section>
+<code class="linkbox">t.me/wya_g2_bot?start=K7F2QX9M</code>
+<div class="actions"><button class="btn btn--primary" type="button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Copy link</span></button><button class="btn btn--secondary" type="button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Share</span></button></div>
+<p class="note">They open it in Telegram and share live location.</p>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button" disabled>Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-02" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-02"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-02" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-02"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-02" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-02"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-02" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-02"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-02"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-02"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-02" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+<section class="frame" id="s03" aria-label="03 Paired, waiting for location">
+<header class="frame__label"><span class="frame__num">03</span><span class="frame__name">Paired, waiting for location</span><span class="frame__meta">terrain: paired</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="paired" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">Paired with <span class="lead__name">Ada</span></h1><p class="status status--waiting"><span class="status__mark"></span><span>Paired, waiting for location</span></p></section>
+<p class="hint"><svg class="icon icon--lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4"/><path d="M3 14l1.5-6h2"/><path d="M21 14l-1.5-6h-2"/></svg><span>Press your glasses to ask where they are</span></p>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button">Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-03" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-03"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-03" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-03"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-03" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-03"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-03" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-03"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-03"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-03"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-03" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+<section class="frame" id="s04" aria-label="04 Live, 240 m">
+<header class="frame__label"><span class="frame__num">04</span><span class="frame__name">Live, 240 m</span><span class="frame__meta">terrain: live · distance 240</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="live" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">Following <span class="lead__name">Ada</span></h1>
+<p class="distance"><span class="distance__value">240</span><span class="distance__unit">m</span></p><p class="status status--live"><span class="status__mark"></span><span>Live, updated 12 s ago</span></p></section>
+<section class="glasses"><h2 class="label">On your glasses</h2>
+<div class="glasses__display" role="img" aria-label="Glasses display: arrow, ADA, 240 m">
+<svg class="glasses__arrow" style="transform:rotate(32deg)" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4L40 42L24 33L8 42Z" fill="currentColor"/></svg>
+<div class="glasses__text"><span class="glasses__name">ADA</span><span class="glasses__dist">240 m</span></div></div></section><section class="message"><span class="label">Ada · 1 min ago</span><p class="message__text">By the fountain. Blue jacket.</p></section><section class="replies"><h2 class="label">Your replies</h2><ol class="replies__list"><li class="replies__row"><span class="replies__time">14:04</span><span>Where exactly?</span></li><li class="replies__row"><span class="replies__time">14:02</span><span>On my way</span></li></ol></section>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button">Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-04" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-04"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-04" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-04"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-04" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-04"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-04" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-04"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-04"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-04"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-04" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+<section class="frame" id="s05" aria-label="05 Close, 20 m">
+<header class="frame__label"><span class="frame__num">05</span><span class="frame__name">Close, 20 m</span><span class="frame__meta">terrain: live · distance 20</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="live" data-distance="20" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">Following <span class="lead__name">Ada</span></h1>
+<p class="distance"><span class="distance__value">20</span><span class="distance__unit">m</span></p><p class="status status--live"><span class="status__mark"></span><span>Ada is close. Look around.</span></p></section>
+<section class="glasses"><h2 class="label">On your glasses</h2>
+<div class="glasses__display" role="img" aria-label="Glasses display: arrow, ADA, 20 m">
+<svg class="glasses__arrow" style="transform:rotate(-8deg)" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4L40 42L24 33L8 42Z" fill="currentColor"/></svg>
+<div class="glasses__text"><span class="glasses__name">ADA</span><span class="glasses__dist">20 m</span></div></div></section><section class="message"><span class="label">Ada · 1 min ago</span><p class="message__text">By the fountain. Blue jacket.</p></section><section class="replies"><h2 class="label">Your replies</h2><ol class="replies__list"><li class="replies__row"><span class="replies__time">14:09</span><span>I can see you</span></li><li class="replies__row"><span class="replies__time">14:04</span><span>Where exactly?</span></li><li class="replies__row"><span class="replies__time">14:02</span><span>On my way</span></li></ol></section>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button">Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-05" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-05"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-05" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-05"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-05" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-05"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-05" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-05"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-05"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-05"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-05" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+<section class="frame" id="s06a" aria-label="06a Weak signal">
+<header class="frame__label"><span class="frame__num">06a</span><span class="frame__name">Weak signal</span><span class="frame__meta">terrain: weak · uncertainty circle</span></header>
+<div class="screen screen--crop"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="weak" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">Following <span class="lead__name">Ada</span></h1>
+<p class="distance"><span class="distance__qual">about</span><span class="distance__value">240</span><span class="distance__unit">m</span></p><p class="status status--weak"><span class="status__mark"></span><span>Weak signal</span></p></section></div></div></section>
+<section class="frame" id="s06b" aria-label="06b Stale">
+<header class="frame__label"><span class="frame__num">06b</span><span class="frame__name">Stale</span><span class="frame__meta">terrain: stale · hollow pin, faded route</span></header>
+<div class="screen screen--crop"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="stale" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">Following <span class="lead__name">Ada</span></h1>
+<p class="distance distance--stale"><span class="distance__value">240</span><span class="distance__unit">m</span></p><p class="status status--stale"><span class="status__mark"></span><span>Last seen 3 min ago</span></p></section></div></div></section>
+<section class="frame" id="s07a" aria-label="07a Friend stopped sharing">
+<header class="frame__label"><span class="frame__num">07a</span><span class="frame__name">Friend stopped sharing</span><span class="frame__meta">terrain: gone · ghost ring</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="gone" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">Ada stopped sharing</h1></section>
+<p class="hint"><svg class="icon icon--lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4"/><path d="M3 14l1.5-6h2"/><path d="M21 14l-1.5-6h-2"/></svg><span>Press your glasses to ask where they are</span></p>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button">Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-07a" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-07a"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-07a" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-07a"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-07a" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-07a"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-07a" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-07a"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-07a"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-07a"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-07a" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+<section class="frame" id="s07b" aria-label="07b Friend left">
+<header class="frame__label"><span class="frame__num">07b</span><span class="frame__name">Friend left</span><span class="frame__meta">terrain: gone · ghost ring</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="gone" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">Ada left</h1></section>
+<button class="btn btn--primary" type="button">Create a new link</button>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button" disabled>Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-07b" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-07b"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-07b" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-07b"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-07b" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-07b"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-07b" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-07b"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-07b"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-07b"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-07b" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+<section class="frame" id="s08" aria-label="08 No connection">
+<header class="frame__label"><span class="frame__num">08</span><span class="frame__name">No connection</span><span class="frame__meta">terrain: offline · frozen</span></header>
+<div class="screen"><div class="terrain"><canvas class="terrain__canvas" data-wya-terrain data-state="offline" data-distance="240" data-bearing="32" data-name="Ada" data-seed="7" aria-hidden="true"></canvas></div><header class="appbar"><span class="wordmark">Wya</span></header><div class="screen__body">
+<section class="lead"><h1 class="lead__title">No connection</h1><p class="status status--offline"><span class="spinner" aria-hidden="true"></span><span>Retrying</span></p></section>
+<footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button">Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev">
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-08" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-08"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-08" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-08"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-08" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-08"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-08" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-08"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-08"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-08"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-08" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server server--offline"><span class="server__dot"></span>Server: offline</p>
+</footer></div></div></section>
+<section class="frame" id="s09" aria-label="09 Developer, expanded">
+<header class="frame__label"><span class="frame__num">09</span><span class="frame__name">Developer, expanded</span><span class="frame__meta">collapsed by default on every state</span></header>
+<div class="screen screen--auto"><div class="screen__body"><footer class="footer">
+<p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+<nav class="manage" aria-label="Manage"><h2 class="label">Manage</h2>
+<button class="manage__item" type="button">Unpair friend</button>
+<button class="manage__item" type="button">New link</button>
+<button class="manage__item manage__item--danger" type="button">Start over</button></nav>
+<details class="dev" open>
+<summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+<div class="dev__body">
+<div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="src-09" checked><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="src-09"><span class="seg__label">Phone</span></label></div></div>
+<div class="dev__coords"><label class="dev__field"><span class="dev__label">Latitude</span><input class="dev__input" type="text" inputmode="decimal" value="52.37021"></label><label class="dev__field"><span class="dev__label">Longitude</span><input class="dev__input" type="text" inputmode="decimal" value="4.89517"></label><button class="dev__set" type="button">Set</button></div>
+<div class="dev__list"><button class="dev__btn" type="button">Place me 150 m north of friend</button><button class="dev__btn" type="button">Place me 500 m east of friend</button><button class="dev__btn" type="button">Step 10 m toward friend</button><button class="dev__btn" type="button">Step 10 m away from friend</button></div>
+<div class="dev__grid"><button class="dev__btn" type="button">Turn left 22.5°</button><button class="dev__btn" type="button">Turn right 22.5°</button><button class="dev__btn" type="button">Face friend</button><button class="dev__btn" type="button">Face away from friend</button></div>
+<label class="dev__row"><span class="dev__label">Walk</span><input class="switch" type="checkbox"></label>
+<div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="steps-09" checked><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps-09"><span class="seg__label">8</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="style-09" checked><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style-09"><span class="seg__label">Solid</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="render-09" checked><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render-09"><span class="seg__label">Text</span></label></div></div>
+<div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup"><label class="seg__opt"><input class="seg__input" type="radio" name="anim-09"><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-09"><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim-09" checked><span class="seg__label">Pulse</span></label></div></div>
+<p class="dev__readout">sim 52.37021,4.89517 · hdg 22.5° · brg 32° · 240 m</p>
+</div></details>
+<p class="server"><span class="server__dot"></span>Server: live</p>
+</footer></div></div></section>
+</main>
+<script>
+(function () {
+  'use strict';
+  var TAU = Math.PI * 2, PHI = 50 * Math.PI / 180, CP = Math.cos(PHI), SP = Math.sin(PHI), DIST = 4, HS = 0.42;
+  /* State table: what the terrain shows for each data-state */
+  var STATES = {
+    search:  { dim: 1, sweep: 1 },
+    paired:  { dim: 1, sweep: 1, pin: 'faint' },
+    live:    { dim: 1, pin: 'solid', route: 1, pulse: 1 },
+    weak:    { dim: 1, pin: 'solid', route: 0.8, pulse: 1, halo: 1 },
+    stale:   { dim: 0.85, pin: 'hollow', route: 0.2 },
+    gone:    { dim: 0.42, ghost: 1 },
+    offline: { dim: 0.38, frozen: 1, grey: 1 }
+  };
+  var worlds = {};
+  function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function rgba(hex, a) { hex = hex.replace('#', ''); if (hex.length === 3) hex = hex.replace(/./g, '$&$&'); var n = parseInt(hex, 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')'; }
+  /* Map metres to world units (disc radius = 1). Log scale so 20 m and 240 m both read. */
+  function sep(m) { return Math.max(0.06, 1.05 * Math.pow(clamp(Math.log(m / 10) / Math.log(100), 0, 1), 1.3)); }
+
+  /* Seeded world: heightfield -> contour segments (marching squares) + particles. Built once per seed. */
+  function world(seed) {
+    if (worlds[seed]) return worlds[seed];
+    var r = rng(seed * 7919 + 13), i, j, k, t;
+    var perm = new Uint8Array(512), p = [];
+    for (i = 0; i < 256; i++) p[i] = i;
+    for (i = 255; i > 0; i--) { j = Math.floor(r() * (i + 1)); k = p[i]; p[i] = p[j]; p[j] = k; }
+    for (i = 0; i < 512; i++) perm[i] = p[i & 255];
+    var g = new Float32Array(256); for (i = 0; i < 256; i++) g[i] = r();
+    function vn(x, y) {
+      var xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi; xi &= 255; yi &= 255;
+      var x1 = (xi + 1) & 255, y1 = (yi + 1) & 255;
+      var a = g[perm[xi + perm[yi]]], b = g[perm[x1 + perm[yi]]], c = g[perm[xi + perm[y1]]], d = g[perm[x1 + perm[y1]]];
+      var u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+    var ox = r() * 100, oz = r() * 100, peaks = [];
+    for (i = 0; i < 3; i++) { var pr = Math.sqrt(r()) * 0.62, pa = r() * TAU; peaks.push([Math.sin(pa) * pr, Math.cos(pa) * pr, 0.35 + r() * 0.55, 0.12 + r() * 0.16]); }
+    function h(x, z) {
+      var s = 0, amp = 0.5, f = 1.7;
+      for (var o = 0; o < 4; o++) { s += amp * vn(x * f + ox, z * f + oz); amp *= 0.5; f *= 2.03; }
+      for (var q = 0; q < peaks.length; q++) { var P = peaks[q], dx = x - P[0], dz = z - P[1]; s += P[2] * Math.exp(-(dx * dx + dz * dz) / (P[3] * P[3])); }
+      return s;
+    }
+    var N = 72, E = 1.05, st = 2 * E / N, W1 = N + 1, grid = new Float32Array(W1 * W1), mn = 1e9, mx = -1e9;
+    for (j = 0; j <= N; j++) for (i = 0; i <= N; i++) { var v = h(-E + i * st, -E + j * st); grid[j * W1 + i] = v; if (v < mn) mn = v; if (v > mx) mx = v; }
+    for (i = 0; i < grid.length; i++) grid[i] = (grid[i] - mn) / (mx - mn);
+    function hAt(x, z) {
+      var fx = (x + E) / st, fz = (z + E) / st, i0 = clamp(Math.floor(fx), 0, N - 1), j0 = clamp(Math.floor(fz), 0, N - 1), u = fx - i0, w = fz - j0;
+      var a = grid[j0 * W1 + i0], b = grid[j0 * W1 + i0 + 1], c = grid[(j0 + 1) * W1 + i0], d = grid[(j0 + 1) * W1 + i0 + 1];
+      return (a * (1 - u) + b * u) * (1 - w) + (c * (1 - u) + d * u) * w;
+    }
+    var L = 16, segs = [], pts = [];
+    for (j = 0; j < N; j++) for (i = 0; i < N; i++) {
+      var x0 = -E + i * st, z0 = -E + j * st;
+      var c0 = grid[j * W1 + i], c1 = grid[j * W1 + i + 1], c2 = grid[(j + 1) * W1 + i + 1], c3 = grid[(j + 1) * W1 + i];
+      var cmin = Math.min(c0, c1, c2, c3), cmax = Math.max(c0, c1, c2, c3);
+      for (var l = 0; l < L; l++) {
+        var lv = (l + 0.5) / L; if (lv < cmin || lv > cmax) continue; var n = 0;
+        if ((c0 - lv) * (c1 - lv) < 0) { t = (lv - c0) / (c1 - c0); pts[n++] = x0 + t * st; pts[n++] = z0; }
+        if ((c1 - lv) * (c2 - lv) < 0) { t = (lv - c1) / (c2 - c1); pts[n++] = x0 + st; pts[n++] = z0 + t * st; }
+        if ((c2 - lv) * (c3 - lv) < 0) { t = (lv - c2) / (c3 - c2); pts[n++] = x0 + st - t * st; pts[n++] = z0 + st; }
+        if ((c3 - lv) * (c0 - lv) < 0) { t = (lv - c3) / (c0 - c3); pts[n++] = x0; pts[n++] = z0 + st - t * st; }
+        for (var m = 0; m + 3 < n; m += 4) {
+          var ax = pts[m], az = pts[m + 1], bx = pts[m + 2], bz = pts[m + 3];
+          if (ax * ax + az * az < 1 && bx * bx + bz * bz < 1) segs.push(ax, az, bx, bz, l);
+        }
+      }
+    }
+    var sn = segs.length / 5, S = new Float32Array(sn * 4), LV = new Uint8Array(sn), ANG = new Float32Array(sn), RAD = new Float32Array(sn);
+    for (i = 0; i < sn; i++) {
+      S[i * 4] = segs[i * 5]; S[i * 4 + 1] = segs[i * 5 + 1]; S[i * 4 + 2] = segs[i * 5 + 2]; S[i * 4 + 3] = segs[i * 5 + 3]; LV[i] = segs[i * 5 + 4];
+      var mx2 = (S[i * 4] + S[i * 4 + 2]) / 2, mz2 = (S[i * 4 + 1] + S[i * 4 + 3]) / 2;
+      ANG[i] = Math.atan2(mx2, mz2); RAD[i] = Math.sqrt(mx2 * mx2 + mz2 * mz2);
+    }
+    var parts = [], tries = 0;
+    while (parts.length < 520 * 6 && tries < 20000) {
+      tries++; var rr = Math.sqrt(r()), aa = r() * TAU, px = Math.sin(aa) * rr * 0.99, pz = Math.cos(aa) * rr * 0.99, hh = hAt(px, pz);
+      if (r() > 0.3 + 0.7 * hh) continue;
+      parts.push(px, hh * HS + (r() - 0.5) * 0.02, pz, r() * TAU, r() < 0.16 ? 1.6 : 1, Math.atan2(px, pz));
+    }
+    for (i = 0; i < 46; i++) { var ra = r() * TAU, rd = Math.sqrt(r()) * 1.5; parts.push(Math.sin(ra) * rd, 0.35 + r() * 1.1, Math.cos(ra) * rd, r() * TAU, 1, 99); }
+    return (worlds[seed] = { S: S, LV: LV, ANG: ANG, RAD: RAD, n: sn, L: L, hAt: hAt, P: new Float32Array(parts), pn: parts.length / 6 });
+  }
+
+  function Terrain(cv) { this.cv = cv; this.ctx = cv.getContext('2d'); this.sync(); this.resize(); }
+  Terrain.prototype.sync = function () {
+    var d = this.cv.dataset, cs = getComputedStyle(this.cv);
+    function v(n, f) { return cs.getPropertyValue(n).trim() || f; }
+    this.state = STATES[d.state] ? d.state : 'search'; this.cfg = STATES[this.state];
+    this.distance = parseFloat(d.distance) || 240;
+    this.bearing = (isNaN(parseFloat(d.bearing)) ? 32 : parseFloat(d.bearing)) * Math.PI / 180;
+    this.name = (d.name || '').toUpperCase();
+    this.w = world(parseInt(d.seed, 10) || 7);
+    this.c = { line: v('--terrain-line', '#E9E9E4'), grey: v('--terrain-grey', '#7A7A76'), accent: v('--color-accent', '#5BFF8F'), bg: v('--color-bg', '#070707'), mono: v('--font-mono', 'monospace') };
+    var you = [-0.1, -0.45], s = sep(this.distance), fx = you[0] + Math.sin(this.bearing) * s, fz = you[1] + Math.cos(this.bearing) * s, fr = Math.sqrt(fx * fx + fz * fz);
+    if (fr > 0.86) { fx *= 0.86 / fr; fz *= 0.86 / fr; }
+    this.you = you; this.fr = [fx, fz];
+    this.buf = new Float32Array(this.w.n * 4); this.bin = new Uint8Array(this.w.n);
+  };
+  Terrain.prototype.resize = function () {
+    var b = this.cv.getBoundingClientRect();
+    this.W = b.width || 390; this.H = b.height || 370; this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.cv.width = Math.round(this.W * this.dpr); this.cv.height = Math.round(this.H * this.dpr);
+  };
+  Terrain.prototype.draw = function (time) {
+    var c = this.cfg, ctx = this.ctx, W = this.W, H = this.H, w = this.w, col = this.c, t = c.frozen ? 0 : time, i, a, k;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.setLineDash([]);
+    var yaw = -0.3 + 0.1 * Math.sin(t * TAU / 90), cy = Math.cos(yaw), sy = Math.sin(yaw), K = W * 0.36 * DIST, CX = W / 2, CY = H * 0.52, out = [0, 0, 0];
+    function P(x, y, z) { var xr = x * cy - z * sy, zr = x * sy + z * cy, up = zr * CP + y * SP, dp = zr * SP - y * CP, s = K / (DIST + dp); out[0] = CX + xr * s; out[1] = CY - up * s; out[2] = dp; return out; }
+    var ink = c.grey ? col.grey : col.line, sw = ((t * TAU / 14) % TAU + TAU) % TAU;
+    function sweepBoost(ang) { var da = (sw - ang) % TAU; if (da < 0) da += TAU; return da < 1 ? 1 - da : 0; }
+
+    /* Contours, bucketed by alpha so each bucket is one path */
+    var S = w.S, LV = w.LV, B = this.buf, bin = this.bin;
+    for (i = 0; i < w.n; i++) {
+      var yv = (LV[i] + 0.5) / w.L * HS;
+      P(S[i * 4], yv, S[i * 4 + 1]); B[i * 4] = out[0]; B[i * 4 + 1] = out[1]; var dp = out[2];
+      P(S[i * 4 + 2], yv, S[i * 4 + 3]); B[i * 4 + 2] = out[0]; B[i * 4 + 3] = out[1];
+      a = LV[i] % 4 === 3 ? 0.36 : 0.19;
+      a *= 1 - 0.6 * clamp((dp + 0.7) / 1.5, 0, 1);
+      a *= Math.min(1, (1 - w.RAD[i]) / 0.14);
+      if (c.sweep) a += 0.32 * sweepBoost(w.ANG[i]);
+      bin[i] = Math.min(15, Math.round(a * c.dim * 20));
+    }
+    ctx.lineWidth = 1; ctx.strokeStyle = ink;
+    for (var b = 1; b < 16; b++) {
+      ctx.globalAlpha = b / 20; ctx.beginPath();
+      for (i = 0; i < w.n; i++) if (bin[i] === b) { ctx.moveTo(B[i * 4], B[i * 4 + 1]); ctx.lineTo(B[i * 4 + 2], B[i * 4 + 3]); }
+      ctx.stroke();
+    }
+    /* Particles */
+    var Pp = w.P; ctx.fillStyle = ink;
+    for (i = 0; i < w.pn; i++) {
+      k = i * 6; P(Pp[k], Pp[k + 1], Pp[k + 2]);
+      if (out[0] < 0 || out[0] > W || out[1] < 0 || out[1] > H) continue;
+      a = 0.16 + (c.frozen ? 0.1 : 0.2 * (0.5 + 0.5 * Math.sin(t * 0.7 + Pp[k + 3])));
+      a *= 1 - 0.5 * clamp((out[2] + 0.7) / 1.5, 0, 1);
+      if (Pp[k + 5] === 99) a *= 0.55; else if (c.sweep) a += 0.4 * sweepBoost(Pp[k + 5]);
+      ctx.globalAlpha = a * c.dim; var sz = Pp[k + 4]; ctx.fillRect(out[0] - sz / 2, out[1] - sz / 2, sz, sz);
+    }
+    /* Sweep arm */
+    if (c.sweep) {
+      P(0, 0, 0); var ax = out[0], ay = out[1]; P(Math.sin(sw) * 1.07, 0, Math.cos(sw) * 1.07);
+      ctx.globalAlpha = 0.22; ctx.strokeStyle = col.line; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(out[0], out[1]); ctx.stroke();
+    }
+    /* Compass ring */
+    var RR = 1.07; ctx.strokeStyle = ink; ctx.lineWidth = 1; ctx.globalAlpha = 0.34 * c.dim; ctx.beginPath();
+    for (i = 0; i <= 120; i++) { var an = i / 120 * TAU; P(Math.sin(an) * RR, 0, Math.cos(an) * RR); if (i) ctx.lineTo(out[0], out[1]); else ctx.moveTo(out[0], out[1]); }
+    ctx.stroke(); ctx.beginPath();
+    for (i = 0; i < 72; i++) {
+      var a2 = i / 72 * TAU, len = i % 18 === 0 ? 0.07 : i % 2 === 0 ? 0.03 : 0.016;
+      P(Math.sin(a2) * RR, 0, Math.cos(a2) * RR); ctx.moveTo(out[0], out[1]);
+      P(Math.sin(a2) * (RR + len), 0, Math.cos(a2) * (RR + len)); ctx.lineTo(out[0], out[1]);
+    }
+    ctx.stroke();
+    ctx.font = '10px ' + col.mono; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = ink;
+    ['N', 'E', 'S', 'W'].forEach(function (L, q) { var an = q * TAU / 4; P(Math.sin(an) * 1.2, 0, Math.cos(an) * 1.2); ctx.globalAlpha = (q === 0 ? 0.8 : 0.5) * Math.max(c.dim, 0.6); ctx.fillText(L, out[0], out[1]); });
+
+    /* Markers */
+    var you = this.you, fr = this.fr;
+    P(you[0], w.hAt(you[0], you[1]) * HS, you[1]); var yx = out[0], yy = out[1];
+    P(fr[0], w.hAt(fr[0], fr[1]) * HS, fr[1]); var fx = out[0], fy = out[1];
+    if (c.pin && c.route) {
+      ctx.save(); ctx.setLineDash([3, 4]); if (c.pulse) ctx.lineDashOffset = -t * 6;
+      ctx.strokeStyle = col.line; ctx.globalAlpha = 0.75 * c.route; ctx.lineWidth = 1.25; ctx.beginPath();
+      for (i = 0; i <= 32; i++) { var u = i / 32, x = you[0] + (fr[0] - you[0]) * u, z = you[1] + (fr[1] - you[1]) * u; P(x, w.hAt(x, z) * HS + 0.004, z); if (i) ctx.lineTo(out[0], out[1]); else ctx.moveTo(out[0], out[1]); }
+      ctx.stroke(); ctx.restore();
+    }
+    if (c.halo) {
+      ctx.save(); ctx.translate(fx, fy); ctx.scale(1, CP);
+      var gr = ctx.createRadialGradient(0, 0, 0, 0, 0, 62);
+      gr.addColorStop(0, rgba(col.accent, 0.26)); gr.addColorStop(0.6, rgba(col.accent, 0.09)); gr.addColorStop(1, rgba(col.accent, 0));
+      ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, 62, 0, TAU); ctx.fill(); ctx.restore();
+    }
+    if (c.ghost) {
+      ctx.save(); ctx.setLineDash([2, 3]); ctx.strokeStyle = col.line; ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(fx, fy, 11, 11 * CP, 0, 0, TAU); ctx.stroke(); ctx.restore();
+      ctx.globalAlpha = 0.35; ctx.fillStyle = col.line; ctx.fillRect(fx - 1, fy - 1, 2, 2);
+    }
+    if (c.pulse) {
+      var ph = (t % 2.4) / 2.4, pr2 = 5 + 24 * ph;
+      ctx.globalAlpha = 0.6 * (1 - ph); ctx.strokeStyle = col.accent; ctx.lineWidth = 1.25;
+      ctx.beginPath(); ctx.ellipse(fx, fy, pr2, pr2 * CP, 0, 0, TAU); ctx.stroke();
+    }
+    /* You: small white ring */
+    var youInk = c.grey ? col.grey : col.line;
+    ctx.globalAlpha = 0.95; ctx.strokeStyle = youInk; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(yx, yy, 7, 7 * CP, 0, 0, TAU); ctx.stroke();
+    ctx.fillStyle = youInk; ctx.fillRect(yx - 1, yy - 1, 2, 2);
+    ctx.globalAlpha = 0.55; ctx.font = '9px ' + col.mono; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('YOU', yx, yy + 9);
+    /* Friend pin */
+    if (c.pin) {
+      var solid = c.pin === 'solid', pc = solid ? col.accent : col.line, pa = c.pin === 'faint' ? 0.4 : solid ? 1 : 0.75, hx = fx, hy = fy - 30;
+      ctx.globalAlpha = pa; ctx.strokeStyle = pc; ctx.lineWidth = 1.25;
+      ctx.beginPath(); ctx.ellipse(fx, fy, 3, 3 * CP, 0, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(hx, hy + 6); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hx, hy, 6, 0, TAU);
+      if (solid) { ctx.fillStyle = pc; ctx.fill(); }
+      else { ctx.globalAlpha = 1; ctx.fillStyle = col.bg; ctx.fill(); ctx.globalAlpha = pa; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (this.name) {
+        ctx.font = '500 10px ' + col.mono; var tw = ctx.measureText(this.name).width + 12, tx = hx + 11, ty = hy - 8;
+        if (tx + tw > W - 6) tx = hx - 11 - tw;
+        ctx.globalAlpha = 0.9; ctx.fillStyle = col.bg; ctx.fillRect(tx, ty, tw, 16);
+        ctx.globalAlpha = pa * 0.55; ctx.strokeStyle = pc; ctx.lineWidth = 1; ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 15);
+        ctx.globalAlpha = pa; ctx.fillStyle = pc; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(this.name, tx + 6, ty + 8.5);
+      }
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  /* Runtime: one shared 30 fps loop, only visible canvases draw, pauses when hidden, static under reduced motion */
+  var items = [], visible = new Set(), reduce = window.matchMedia('(prefers-reduced-motion: reduce)'), t0 = performance.now(), last = 0;
+  function now() { return reduce.matches ? 0 : (performance.now() - t0) / 1000; }
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) { var tr = e.target.__wya; if (e.isIntersecting) visible.add(tr); else visible.delete(tr); });
+  }, { rootMargin: '80px' }) : null;
+  function mount(cv) {
+    if (cv.__wya) return cv.__wya;
+    var tr = new Terrain(cv); cv.__wya = tr; items.push(tr); tr.draw(now());
+    if (io) io.observe(cv); else visible.add(tr);
+    new MutationObserver(function () { tr.sync(); tr.draw(now()); }).observe(cv, { attributes: true, attributeFilter: ['data-state', 'data-distance', 'data-bearing', 'data-name', 'data-seed'] });
+    return tr;
+  }
+  function tick(ts) {
+    requestAnimationFrame(tick);
+    if (document.hidden || reduce.matches || ts - last < 33) return;
+    last = ts; var t = (ts - t0) / 1000; visible.forEach(function (tr) { tr.draw(t); });
+  }
+  function redrawAll() { items.forEach(function (tr) { tr.resize(); tr.draw(now()); }); }
+  document.querySelectorAll('canvas[data-wya-terrain]').forEach(mount);
+  requestAnimationFrame(tick);
+  window.addEventListener('resize', redrawAll);
+  if (reduce.addEventListener) reduce.addEventListener('change', redrawAll);
+  window.WyaTerrain = { mount: mount, states: Object.keys(STATES) };
+})();
+</script>
+</body>
+</html>
