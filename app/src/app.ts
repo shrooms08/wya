@@ -4,12 +4,14 @@ import { preloadArrowImages } from './arrows'
 import { API_BASE, POLL_INTERVAL_MS } from './config'
 import { quantize, type ArrowSteps } from './direction'
 import { GlassesDisplay } from './display'
-import { initialBearingDeg } from './geo'
+import { haversineMeters, initialBearingDeg } from './geo'
 import { InteractionController, type Gesture } from './interaction'
 import { displayName } from './name'
 import { getHeading, initHeading, subscribe as subscribeHeading } from './heading'
-import { initLinkPanel, showServerLabel, updateLinkPanel } from './link-panel'
+import { initLinkPanel } from './link-panel'
 import { fillInputs, initPanel, updatePanel, type Readout } from './panel'
+import { renderPhonePage } from './phone-page'
+import { phoneView } from './phone-view'
 import { attachBridge, getPosition, getSimulatedPosition, restoreSource, subscribe as subscribePosition } from './position'
 import { computeScreen, friendPosition, toFrame, type Frame } from './screens'
 import { serverApi, serverKind, SessionController, sdkStore, sessionKey, webStore, type KeyValueStore } from './session'
@@ -46,13 +48,11 @@ export async function startApp({ apiBase = API_BASE, store }: AppOptions = {}): 
     serverApi(apiBase),
     () => {
       if (!sessions.session) snapshot = null
-      updateLinkPanel(sessions.session, snapshot)
       render()
     },
     // One session per server; a Phase 5A session belonged to the local server.
     { key: sessionKey(apiBase), adoptLegacy: kind === 'local' },
   )
-  showServerLabel(kind)
 
   let snapshot: Snapshot | null = null
   let connected = true // until the first poll says otherwise ("Connecting")
@@ -128,7 +128,20 @@ export async function startApp({ apiBase = API_BASE, store }: AppOptions = {}): 
     const { frame, readout } = frameNow()
     const { arrowStyle, arrowAnim } = getSettings()
     display?.show(frame, { style: arrowStyle, anim: arrowAnim }) // only changes are sent
-    updatePanel({ snapshot, connected, frame, readout, message: interaction.message, attempts: interaction.attempts })
+    const wearer = getPosition()
+    const friend = friendPosition(snapshot)
+    const view = phoneView({
+      hasSession: sessions.session !== null,
+      snapshot,
+      connected,
+      wearer,
+      nowLocal: Date.now(),
+      frame,
+      message: interaction.message,
+      attempts: interaction.attempts,
+    })
+    renderPhonePage(view, sessions.session, kind, arrowStyle)
+    updatePanel({ readout, meters: friend && wearer ? haversineMeters(wearer, friend) : null })
   }
 
   async function poll(): Promise<void> {
@@ -149,7 +162,6 @@ export async function startApp({ apiBase = API_BASE, store }: AppOptions = {}): 
         console.warn('State fetch failed:', err instanceof Error ? err.message : err)
       }
     } finally {
-      updateLinkPanel(sessions.session, snapshot)
       render()
       setTimeout(poll, POLL_INTERVAL_MS)
     }

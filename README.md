@@ -12,7 +12,8 @@ Built for the Heads Up: Even Realities Hackathon (DoraHacks), Track 01 Messaging
 
 ## Screens
 
-Captured from the Even Hub simulator against a test server (fictional friend "Tunde").
+Glasses: captured from the Even Hub simulator against a test server (fictional friend "Tunde").
+Phone: the phone page in a headless browser against a mock server (fictional friend "Ada"); every state is in [docs/screens](docs/screens).
 
 | | | |
 |---|---|---|
@@ -20,6 +21,11 @@ Captured from the Even Hub simulator against a test server (fictional friend "Tu
 | Arrow to the friend | Reply menu (one press) | The friend's text message |
 | ![Ring and "Start walking"](docs/screens/start-walking.png) | ![Friend is close](docs/screens/is-close.png) | ![Friend stopped sharing](docs/screens/stopped-sharing.png) |
 | No direction yet: "Start walking" | Under 30 m: "is close" | Friend stopped sharing |
+
+| | |
+|---|---|
+| ![Phone page: link ready to send](docs/screens/phone-link.png) | ![Phone page: following a friend, 240 m](docs/screens/phone-live.png) |
+| Phone: your link, ready to send | Phone: following a friend, with what the glasses show |
 
 ## The problem
 
@@ -38,7 +44,7 @@ Wya replaces that with an arrow on your glasses and a one-press reply, while you
 **The wearer (glasses)**
 
 1. Open Wya, enter your name and tap **Create my link**.
-2. Send the link to one friend (Copy, Send via Telegram, or Share).
+2. Send the link to one friend (Copy link, or Share where the phone offers it).
 3. When the friend shares their live location, the glasses show an arrow, their name, the distance and how fresh the position is.
 4. Walk. The arrow follows your direction of travel and turns as you go.
 5. Press to reply ("On my way", "Where exactly?", "I can see you"), or long-press to send the best reply at once.
@@ -100,7 +106,7 @@ The display is 576 × 288, monochrome green. The arrow is a 144 × 120 image on 
 - It points 16 ways (8 can be chosen), with a little hysteresis so it doesn't flicker at a boundary.
 - It is built from small glowing marks with a bright outline, and assembles in three quick frames when the direction changes.
 - Images are only sent when the direction changes, and text only when it changes.
-- A text-arrow fallback (↑ ↗ → …) and the earlier solid arrow are available in the phone page's Simulator controls.
+- A text-arrow fallback (↑ ↗ → …) and the earlier solid arrow are available in the phone page's Developer section.
 
 Previews: [docs/arrows-preview.png](docs/arrows-preview.png), [docs/arrows-anim-preview.png](docs/arrows-anim-preview.png).
 
@@ -168,8 +174,8 @@ Previews: [docs/arrows-preview.png](docs/arrows-preview.png), [docs/arrows-anim-
 | The arrow follows the direction of travel, not where the wearer's head points | The G2 SDK has no compass or orientation API; its documented IMU data is plain x, y, z values | Heading comes from the phone's GPS heading while moving, or from successive positions (at least 8 m apart, accuracy 25 m or better, 0.3 to 4 m/s, two agreeing segments). Standing still shows "Start walking". GPS jumps are filtered out. |
 | The friend's position updates about every 30 seconds (up to about 100 s seen in tests) | Telegram decides how often a live location is updated; bots can't ask for faster updates | The screen says how old the position is ("updated 20 s ago", "last seen 3 min ago"), turns stale after 2 minutes, and offers "Press to ask where they are" after 5. |
 | Position accuracy varies from about 4 m to 100 m | Phone GPS indoors and between buildings | Fixes worse than 50 m are shown as "about *distance*" with "weak signal", and don't replace a recent good fix. |
-| In the simulator, the wearer's position and heading are simulated | The simulator supports neither phone location nor the IMU | Simulator controls on the phone page set the position, turn and walk. The friend's location is real Telegram data from the server. |
-| Not yet verified on physical glasses | We tested in the Even Hub simulator only | Not yet checked: the arrow image format (sent as PNG; raw 4-bit grey also rendered correctly in the simulator and could replace it), pulse-animation load on Bluetooth (the default animation is the lighter "turn"), long press versus the system menu, opening external links (Send via Telegram, Copy), and phone location (if it fails, the app falls back to the simulated position and says why). |
+| In the simulator, the wearer's position and heading are simulated | The simulator supports neither phone location nor the IMU | The Developer section on the phone page sets the position, turn and walk. The friend's location is real Telegram data from the server. |
+| Not yet verified on physical glasses | We tested in the Even Hub simulator only | Not yet checked: the arrow image format (sent as PNG; raw 4-bit grey also rendered correctly in the simulator and could replace it), pulse-animation load on Bluetooth (the default animation is the lighter "turn"), long press versus the system menu, copying the link, and phone location (if it fails, the app falls back to the simulated position and says why). |
 | The packaged app's web origin is not documented | The Even Hub docs don't say what origin a packaged app sends | The server allows the origin through `ALLOWED_ORIGINS`, and logs any origin it refuses. The wearer key, not CORS, is the protection. |
 | Some state is kept in memory only | Privacy: positions and messages never touch disk | After a server restart, pairings are kept (on disk) and the friend's position returns with their next live-location update. |
 | One server instance | A Telegram bot can be long-polled by one process at a time | Fine at hackathon scale. A webhook would allow more instances later. |
@@ -185,7 +191,7 @@ The live server is `https://wya-production-1804698f.up.railway.app` and its bot 
 3. `npm run dev:live` (keep it running; it serves on port 5173, so stop anything else using that port first)
 4. In a second terminal, in `wya/app`: `npm run simulate`
 5. In the simulator's phone window, enter your name and tap **Create my link**. Open the link on a phone with Telegram (it opens @wya_g2_bot), tap Start, and share your live location.
-6. In **Simulator controls** on the phone page, place yourself (for example "Place me 150 m north of friend"), then turn and walk. The glasses window shows the arrow and the distance.
+6. In the **Developer** section on the phone page (open in development), place yourself (for example "Place me 150 m north of friend"), then turn and walk. The glasses window shows the arrow and the distance.
 
 **(b) Simulator against a local server with your own bot**
 

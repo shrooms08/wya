@@ -15,4 +15,4 @@ npm run pack       # production build (live server) + manifest with the live ori
 - `app.json`: package `com.wya.glasses`, name "Wya". The network whitelist lists the local and the live server; `npm run pack` checks it and packs `build/app.json`, which whitelists the live server only.
 - `.env.production` / `.env.live`: the live server URL (public, no secrets). The phone page shows "Server: local" or "Server: live", and each server keeps its own stored session.
 - `npm run arrows`: regenerates the arrow images, previews in `../docs/`, and `public/icon.png`.
-- Developer tools (simulated position, heading, walking, arrow settings) are in the collapsible "Simulator controls" section of the phone page; in a production build they sit behind "Developer".
+- Developer tools (simulated position, heading, walking, arrow settings) are in the "Developer" section of the phone page (labelled SIMULATED): open in development, collapsed in a production build. The page design is docs/design/phone-page.html; the terrain at the top is src/terrain.ts.

@@ -2,176 +2,303 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Wya</title>
+    <!-- Design: docs/design/phone-page.html. Self-contained: system fonts only, no external requests. -->
     <style>
-      html, body {
-        margin: 0;
-        /* ER brand dark-theme surface (#232323) + Neutral-200 text (#E5E5E5). */
-        background: #232323;
-        color: #E5E5E5;
-        font: 14px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-        /* Kill WebView zoom + iOS auto-sizing + rubber-band scroll. */
-        touch-action: manipulation;
-        -webkit-text-size-adjust: 100%;
-        overscroll-behavior: none;
+      :root {
+        color-scheme: dark;
+        --color-bg: #070707;
+        --color-surface: #0E0E0D;
+        --color-rule: rgba(255, 255, 255, .10);
+        --color-rule-strong: rgba(255, 255, 255, .20);
+        --color-text: #EDEDE9;
+        --color-text-muted: #A5A5A0;
+        --color-text-faint: #80807B;
+        --color-accent: #5BFF8F;
+        --color-accent-ink: #03190B;
+        --color-accent-press: #46E87A;
+        --color-accent-glow: rgba(91, 255, 143, .16);
+        --color-danger: #FF8F84;
+        --color-glass: #000;
+        --terrain-line: #E9E9E4;
+        --terrain-grey: #7A7A76;
+
+        --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --text-2xs: 11px; --text-xs: 12px; --text-sm: 14px; --text-md: 16px; --text-lg: 19px; --text-xl: 26px; --text-wordmark: 64px; --text-distance: 112px;
+        --tracking-label: .14em;
+        --leading-body: 1.45;
+
+        --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px; --space-9: 56px;
+        --radius-sm: 2px; --radius-md: 6px;
+        --tap-min: 44px; --row-h: 48px; --button-h: 56px;
+        --screen-max: 480px; --terrain-h: 372px;
       }
-      main { padding: 16px; max-width: 480px; margin: 0 auto; }
-      h1 { font-size: 18px; margin: 0 0 12px; }
-      h2 { font-size: 14px; margin: 20px 0 8px; text-transform: uppercase; letter-spacing: .05em; color: #A3A3A3; }
-      dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
-      dt { color: #A3A3A3; }
-      dd { margin: 0; overflow-wrap: anywhere; }
-      #glasses { white-space: pre-line; font-family: ui-monospace, Menlo, monospace; color: #7CFC9A; }
-      .sim { border: 1px dashed #777; border-radius: 8px; padding: 12px; }
-      .sim-label { display: inline-block; font-size: 11px; font-weight: 600; color: #232323; background: #FACC15; border-radius: 4px; padding: 1px 6px; margin-bottom: 8px; }
-      #pos-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
-      label { display: grid; gap: 2px; font-size: 12px; color: #A3A3A3; }
-      input { font: inherit; padding: 8px; border-radius: 6px; border: 1px solid #555; background: #1A1A1A; color: inherit; min-width: 0; }
-      button { font: inherit; padding: 10px; border-radius: 6px; border: 1px solid #666; background: #3A3A3A; color: inherit; }
-      button:disabled { opacity: .4; }
-      #pos-form button { align-self: end; }
-      .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-      .error { color: #F87171; font-size: 12px; min-height: 1em; margin: 0 0 8px; }
-      .hint { color: #A3A3A3; font-size: 12px; margin: 8px 0 0; }
-      .source { display: flex; gap: 16px; align-items: center; margin-bottom: 6px; }
-      .label { width: 72px; color: #A3A3A3; font-size: 12px; }
-      .mono { font-family: ui-monospace, Menlo, monospace; }
-      .pre { white-space: pre-line; font-size: 12px; }
-      h3 { font-size: 12px; margin: 14px 0 8px; color: #A3A3A3; font-weight: 600; }
-      .wide { grid-column: 1 / -1; }
-      button[aria-pressed="true"] { background: #14532D; border-color: #22C55E; }
-      .radio { display: flex; align-items: center; gap: 6px; font-size: 14px; color: inherit; }
-      .radio input { width: 18px; height: 18px; margin: 0; }
-      .lead { margin: 0 0 16px; color: #D4D4D4; }
-      #create-form { display: grid; grid-template-columns: 1fr; gap: 8px; }
-      #create-form label { font-size: 13px; }
-      .primary { background: #166534; border-color: #22C55E; color: #F0FDF4; font-weight: 600; }
-      .danger { border-color: #B91C1C; color: #FCA5A5; }
-      a.button { display: block; text-align: center; text-decoration: none; font: inherit; padding: 10px; border-radius: 6px; border: 1px solid #666; background: #3A3A3A; color: inherit; }
-      a.button.primary { background: #166534; border-color: #22C55E; color: #F0FDF4; }
-      .link-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
-      .link-row input { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-      .manage { margin-top: 16px; }
-      .link-button { background: none; border: none; color: #A3A3A3; text-decoration: underline; padding: 16px 0 0; }
-      details#simulator { margin-top: 24px; border-top: 1px solid #3A3A3A; padding-top: 8px; }
-      details#simulator summary { cursor: pointer; color: #A3A3A3; font-size: 14px; padding: 8px 0; }
-      [hidden] { display: none !important; }
-      h1 { margin-bottom: 2px; }
-      .server-label { margin: 0 0 14px; font-size: 11px; color: #737373; }
+      * { box-sizing: border-box }
+      html, body { margin: 0 }
+      body {
+        background: var(--color-bg); color: var(--color-text);
+        font: var(--text-md)/var(--leading-body) var(--font-sans);
+        -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;
+        /* No WebView zoom or rubber-band scroll. */
+        touch-action: manipulation; overscroll-behavior: none;
+      }
+      [hidden] { display: none !important }
+      p, h1, h2, ol { margin: 0 } ol { padding: 0; list-style: none }
+      button, input { font: inherit; color: inherit }
+      :focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px }
+
+      .screen { position: relative; isolation: isolate; overflow: hidden; width: 100%; max-width: var(--screen-max); min-height: 100vh; min-height: 100dvh; margin: 0 auto; background: var(--color-bg); display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom) }
+      .screen__body { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; gap: var(--space-8); padding: 0 var(--space-6) var(--space-6); margin-top: calc(var(--space-6) * -1) }
+
+      /* Terrain: canvas component. Fades keep text clear at the top (app bar) and bottom (content). */
+      .terrain { position: relative; height: var(--terrain-h); flex: none }
+      .terrain__canvas { display: block; width: 100%; height: 100% }
+      .terrain::before, .terrain::after { content: ""; position: absolute; left: 0; right: 0; pointer-events: none }
+      .terrain::before { top: 0; height: 72px; background: linear-gradient(var(--color-bg), transparent) }
+      .terrain::after { bottom: 0; height: 120px; background: linear-gradient(transparent, var(--color-bg) 85%) }
+
+      .appbar { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; z-index: 2; display: flex; align-items: center; height: 56px; padding: 0 var(--space-6) }
+      .wordmark { font: 600 var(--text-md)/1 var(--font-mono); letter-spacing: -.01em }
+      .wordmark--hero { font-size: var(--text-wordmark); font-weight: 500; letter-spacing: -.06em }
+
+      .label { font: 500 var(--text-2xs)/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--color-text-faint) }
+      .note { font-size: var(--text-sm); color: var(--color-text-muted) }
+      .note:empty { display: none }
+      .error { font-size: var(--text-sm); color: var(--color-danger) }
+      .error:empty { display: none }
+
+      .hero { display: flex; flex-direction: column; gap: var(--space-2) }
+      .tagline { font-size: var(--text-lg); color: var(--color-text-muted) }
+
+      .create { display: flex; flex-direction: column; gap: var(--space-2) }
+      .input { height: var(--button-h); width: 100%; padding: 0; background: none; border: 0; border-bottom: 1px solid var(--color-rule-strong); border-radius: 0; font-size: 22px; font-weight: 300; color: var(--color-text); outline: none }
+      .input::placeholder { color: var(--color-text-faint) }
+      .input:focus { border-bottom-color: var(--color-text) }
+      .field-hint { font-size: var(--text-sm); color: var(--color-text-muted); margin-bottom: var(--space-5) }
+
+      .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; min-height: var(--button-h); padding: 0 var(--space-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: none; font: 600 var(--text-md)/1 var(--font-mono); cursor: pointer; -webkit-tap-highlight-color: transparent }
+      .btn--primary { background: var(--color-accent); color: var(--color-accent-ink) }
+      .btn--primary:active { background: var(--color-accent-press) }
+      .btn--secondary { border-color: var(--color-rule-strong); color: var(--color-text) }
+      .btn--secondary:active { background: var(--color-surface) }
+      .btn:disabled { opacity: .5; cursor: default }
+      .actions { display: flex; flex-direction: column; gap: var(--space-3) }
+      .icon { width: 20px; height: 20px; flex: none }
+      .icon--sm { width: 16px; height: 16px }
+      .icon--lg { width: 26px; height: 26px }
+
+      .steps { display: flex; flex-direction: column; gap: var(--space-2) }
+      .steps__item { display: grid; grid-template-columns: 40px 1fr; align-items: baseline; padding: var(--space-4) 0; border-bottom: 1px solid var(--color-rule) }
+      .steps__item:last-child { border-bottom: 0 }
+      .steps__num { font: var(--text-xs)/1 var(--font-mono); color: var(--color-text-faint) }
+
+      .lead { display: flex; flex-direction: column; gap: var(--space-3) }
+      .lead__title { font-size: var(--text-xl); font-weight: 400; line-height: 1.2; color: var(--color-text-muted); text-wrap: pretty; overflow-wrap: anywhere }
+      .lead__name { color: var(--color-text) }
+      .lead--status-first .status { order: -1 }
+      .status { display: flex; align-items: center; gap: 10px; min-height: 24px; font: var(--text-sm)/1.3 var(--font-mono); color: var(--color-text-muted) }
+      .status__mark { width: 9px; height: 9px; flex: none; border-radius: 50%; border: 1.5px solid currentColor }
+      .status--waiting .status__mark { animation: status-pulse 2.4s ease-in-out infinite }
+      .status--live { color: var(--color-text) }
+      .status--live .status__mark { background: var(--color-accent); border-color: var(--color-accent); box-shadow: 0 0 0 4px var(--color-accent-glow) }
+      .status--weak { color: var(--color-text) }
+      .status--weak .status__mark { border-color: var(--color-accent); border-style: dashed }
+      .status--stale .status__mark { border-color: var(--color-text-faint) }
+      .status--offline .status__mark { display: none }
+      .status:not(.status--offline) .spinner { display: none }
+      @keyframes status-pulse { 50% { opacity: .25 } }
+      .spinner { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.5px solid var(--color-rule-strong); border-top-color: var(--color-text-muted); animation: spin 1.2s linear infinite }
+      @keyframes spin { to { transform: rotate(360deg) } }
+
+      .distance { display: flex; align-items: baseline; gap: var(--space-2); margin: var(--space-1) 0 var(--space-2); font-family: var(--font-mono); font-variant-numeric: tabular-nums; line-height: .9 }
+      .distance__qual { font-size: var(--text-md); color: var(--color-text-muted); margin-right: var(--space-1) }
+      .distance__qual:empty { display: none }
+      .distance__value { font-size: var(--text-distance); font-weight: 200; letter-spacing: -.06em; color: var(--color-accent) }
+      .distance__unit { font-size: 28px; font-weight: 300; color: var(--color-text-muted) }
+      .distance--stale .distance__value { color: var(--color-text-muted) }
+
+      .linkbox { display: flex; align-items: center; min-height: 64px; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm); font: var(--text-md)/1.4 var(--font-mono); color: var(--color-text); word-break: break-all; user-select: all; -webkit-user-select: all; cursor: text }
+
+      .hint { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-5) 0; border-top: 1px solid var(--color-rule); border-bottom: 1px solid var(--color-rule); font-size: var(--text-lg); line-height: 1.3; text-wrap: pretty }
+      .hint .icon { color: var(--color-text-muted) }
+
+      .glasses { display: flex; flex-direction: column; gap: var(--space-3) }
+      .glasses__display { aspect-ratio: 2/1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-6); padding: 0 var(--space-8); background: var(--color-glass); border: 1px solid var(--color-rule); border-radius: var(--radius-md); color: var(--color-accent); overflow: hidden }
+      .glasses__display--text { grid-template-columns: 1fr }
+      .glasses__arrow { width: 60px; height: 60px; transition: transform .2s }
+      .glasses__picture { position: relative; width: 72px; height: 60px; isolation: isolate }
+      .glasses__picture img { display: block; width: 100%; height: 100%; image-rendering: pixelated }
+      /* The glasses are green on black: tint the grey image the same way. */
+      .glasses__picture::after { content: ""; position: absolute; inset: 0; background: var(--color-accent); mix-blend-mode: multiply }
+      .glasses__text { display: flex; flex-direction: column; gap: var(--space-2); font-family: var(--font-mono); min-width: 0 }
+      .glasses__name { font-size: var(--text-sm); letter-spacing: .18em }
+      .glasses__dist { font-size: 34px; line-height: 1; letter-spacing: -.03em }
+      .glasses__dist--long { font-size: 24px }
+      .glasses__line { font-size: var(--text-xs); opacity: .8 }
+      .glasses__display--text .glasses__dist { font-size: var(--text-lg); line-height: 1.3; letter-spacing: 0 }
+
+      .message { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-5); border-top: 1px solid var(--color-rule) }
+      .message__text { font-size: var(--text-lg); line-height: 1.35; overflow-wrap: anywhere }
+      .replies { display: flex; flex-direction: column; gap: var(--space-2) }
+      .replies__row { display: grid; grid-template-columns: 64px 1fr auto; gap: var(--space-2); align-items: center; min-height: var(--tap-min); border-bottom: 1px solid var(--color-rule) }
+      .replies__row:last-child { border-bottom: 0 }
+      .replies__time { font: var(--text-sm)/1 var(--font-mono); color: var(--color-text-faint); font-variant-numeric: tabular-nums }
+      .replies__result { font: var(--text-xs)/1.2 var(--font-mono); color: var(--color-text-faint); text-align: right }
+
+      .footer { margin-top: auto; display: flex; flex-direction: column; gap: var(--space-6); padding-top: var(--space-6); border-top: 1px solid var(--color-rule) }
+      .privacy { font-size: var(--text-sm); color: var(--color-text-muted); text-wrap: pretty }
+      .manage { display: flex; flex-direction: column }
+      .manage .label { margin-bottom: var(--space-1) }
+      .manage__item { display: flex; align-items: center; min-height: var(--row-h); padding: 0; border: 0; border-bottom: 1px solid var(--color-rule); background: none; text-align: left; font-size: var(--text-md); color: var(--color-text); cursor: pointer }
+      .manage__item:last-of-type { border-bottom: 0 }
+      .manage__item:active { color: var(--color-text-muted) }
+      .manage__item--danger { color: var(--color-danger) }
+      .manage__item:disabled { color: var(--color-text-faint); opacity: .6; cursor: default }
+      .server { display: flex; align-items: center; gap: var(--space-2); font: var(--text-2xs)/1 var(--font-mono); color: var(--color-text-faint); letter-spacing: .04em }
+      .server__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-text-muted) }
+      .server--offline .server__dot { background: none; border: 1px solid var(--color-text-faint) }
+
+      .dev { border-top: 1px dashed var(--color-rule-strong); border-bottom: 1px dashed var(--color-rule-strong) }
+      .dev__summary { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-h); cursor: pointer; list-style: none }
+      .dev__summary::-webkit-details-marker { display: none }
+      .dev__title { flex: 1; font: var(--text-sm)/1 var(--font-mono); color: var(--color-text-muted) }
+      .tag { font: 500 10px/1 var(--font-mono); letter-spacing: .16em; padding: 4px 6px; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm); color: var(--color-text-muted) }
+      .dev__chevron { color: var(--color-text-faint); transition: transform .2s }
+      .dev[open] .dev__chevron { transform: rotate(180deg) }
+      .dev__body { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-2) 0 var(--space-5) }
+      .dev__label { font: 500 var(--text-2xs)/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .1em; color: var(--color-text-faint) }
+      .dev__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--tap-min) }
+      .dev__coords { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end }
+      .dev__field { display: flex; flex-direction: column; gap: var(--space-1) }
+      .dev__input { height: var(--tap-min); width: 100%; padding: 0; background: none; border: 0; border-bottom: 1px solid var(--color-rule-strong); border-radius: 0; font: var(--text-sm)/1 var(--font-mono); color: var(--color-text); outline: none }
+      .dev__input:focus { border-bottom-color: var(--color-text) }
+      .dev__set { min-height: var(--tap-min); min-width: 56px; padding: 0 var(--space-3); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm); background: none; font: var(--text-sm)/1 var(--font-mono); cursor: pointer }
+      .dev__list { display: flex; flex-direction: column }
+      .dev__list .dev__btn { border-bottom: 1px solid var(--color-rule) }
+      .dev__list .dev__btn:last-child { border-bottom: 0 }
+      .dev__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) }
+      .dev__grid .dev__btn { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm) }
+      .dev__btn { min-height: var(--tap-min); padding: 0; border: 0; background: none; text-align: left; font-size: var(--text-sm); line-height: 1.25; color: var(--color-text); cursor: pointer }
+      .dev__btn:active { color: var(--color-text-muted) }
+      .dev__btn:disabled { color: var(--color-text-faint); opacity: .6; cursor: default }
+      .dev__note { font: var(--text-2xs)/1.4 var(--font-mono); color: var(--color-text-muted); word-break: break-word }
+      .dev__note:empty { display: none }
+      .dev__readout { font: var(--text-2xs)/1.4 var(--font-mono); color: var(--color-text-faint); padding-top: var(--space-3); border-top: 1px solid var(--color-rule); word-break: break-word }
+      .seg { display: flex; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm) }
+      .seg__opt { display: flex }
+      .seg__opt + .seg__opt { border-left: 1px solid var(--color-rule-strong) }
+      .seg__input { position: absolute; opacity: 0; pointer-events: none }
+      .seg__label { display: flex; align-items: center; justify-content: center; min-height: var(--tap-min); min-width: var(--tap-min); padding: 0 var(--space-3); font: var(--text-xs)/1 var(--font-mono); color: var(--color-text-muted); cursor: pointer }
+      .seg__input:checked + .seg__label { background: var(--color-text); color: var(--color-bg) }
+      .seg__input:focus-visible + .seg__label { outline: 2px solid var(--color-text); outline-offset: -2px }
+      .switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 48px; height: 28px; margin: 0; border-radius: 14px; border: 1px solid var(--color-rule-strong); background: none; cursor: pointer }
+      .switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--color-text-faint); transition: transform .2s }
+      .switch:checked { border-color: var(--color-text) }
+      .switch:checked::before { transform: translateX(20px); background: var(--color-text) }
+      .switch:disabled { opacity: .4; cursor: default }
+
+      @media (prefers-reduced-motion: reduce) {
+        .status--waiting .status__mark, .spinner { animation: none }
+        .dev__chevron, .switch::before, .glasses__arrow { transition: none }
+      }
     </style>
   </head>
   <body>
-    <main>
-      <h1>Wya</h1>
-      <p id="server-label" class="server-label"></p>
-
-      <!-- Onboarding: shown when this phone has no link yet -->
-      <section id="onboarding" hidden>
-        <p class="lead">Find a friend with your glasses. Create your link, send it to your friend on Telegram, and they share their live location with you.</p>
-        <form id="create-form">
-          <label for="name">Your name</label>
-          <input id="name" maxlength="20" autocomplete="given-name" placeholder="e.g. Minos" />
-          <button id="create" type="submit" class="primary">Create my link</button>
+    <div class="screen">
+      <div class="terrain"><canvas id="terrain" class="terrain__canvas" aria-hidden="true"></canvas></div>
+      <header id="appbar" class="appbar" hidden><span class="wordmark">Wya</span></header>
+      <div class="screen__body">
+        <!-- Onboarding: this phone has no link yet -->
+        <header id="hero" class="hero" hidden><h1 class="wordmark wordmark--hero">Wya</h1><p class="tagline">Where you at? Follow the arrow.</p></header>
+        <form id="create-form" class="create" hidden>
+          <label class="label" for="name">Your name</label>
+          <input id="name" class="input" type="text" maxlength="20" placeholder="Tunde" autocomplete="given-name" />
+          <p class="field-hint">Your friend sees this in Telegram.</p>
+          <button id="create" class="btn btn--primary" type="submit">Create my link</button>
+          <p id="create-error" class="error" role="alert"></p>
         </form>
-        <p id="create-error" class="error" role="alert"></p>
-      </section>
-
-      <!-- With a link -->
-      <section id="session" hidden>
-        <h2>Your link</h2>
-        <p class="hint" style="margin-top:0">Send it to one friend. They open it in Telegram and share their live location.</p>
-        <div class="link-row">
-          <input id="link" readonly />
-          <button id="copy" type="button">Copy</button>
-        </div>
-        <div class="buttons">
-          <a id="tg-share" class="button primary" href="#" target="_blank" rel="noopener">Send via Telegram</a>
-          <button id="system-share" type="button" hidden>Share…</button>
-        </div>
-        <p id="link-note" class="hint" role="status"></p>
-
-        <dl>
-          <dt>Friend</dt><dd id="friend">—</dd>
-          <dt>Status</dt><dd id="status">—</dd>
-          <dt>Server</dt><dd id="server">—</dd>
-          <dt>Distance</dt><dd id="distance">—</dd>
-          <dt>Glasses show</dt><dd id="glasses">—</dd>
-          <dt>Friend message</dt><dd id="message">—</dd>
-          <dt>Replies</dt><dd id="replies" class="mono pre">none yet</dd>
-        </dl>
-
-        <div class="buttons manage">
-          <button id="unpair" type="button">Unpair friend</button>
-          <button id="new-link" type="button">New link</button>
-          <button id="start-over" type="button" class="danger wide">Start over</button>
-        </div>
-        <p id="manage-note" class="hint" role="status"></p>
-
-        <h2>Position source</h2>
-        <div class="source">
-          <label class="radio"><input type="radio" name="source" value="simulated" checked /> Simulated</label>
-          <label class="radio"><input type="radio" name="source" value="phone" /> Phone</label>
-        </div>
-        <p id="phone-status" class="hint"></p>
-        <p id="phone-error" class="error"></p>
-      </section>
-
-      <button id="dev-toggle" type="button" class="link-button" hidden>Developer</button>
-      <details id="simulator">
-        <summary>Simulator controls <span class="sim-label">SIMULATED</span></summary>
-
-        <h2>Arrow</h2>
-        <div class="source">
-          <span class="label">Steps</span>
-          <label class="radio"><input type="radio" name="steps" value="16" /> 16</label>
-          <label class="radio"><input type="radio" name="steps" value="8" /> 8</label>
-        </div>
-        <div class="source">
-          <span class="label">Render</span>
-          <label class="radio"><input type="radio" name="render" value="image" /> Image</label>
-          <label class="radio"><input type="radio" name="render" value="text" /> Text</label>
-        </div>
-        <div class="source">
-          <span class="label">Style</span>
-          <label class="radio"><input type="radio" name="style" value="code" /> Code</label>
-          <label class="radio"><input type="radio" name="style" value="solid" /> Solid</label>
-        </div>
-        <div class="source">
-          <span class="label">Animation</span>
-          <label class="radio"><input type="radio" name="anim" value="off" /> Off</label>
-          <label class="radio"><input type="radio" name="anim" value="turn" /> Turn</label>
-          <label class="radio"><input type="radio" name="anim" value="pulse" /> Pulse</label>
-        </div>
-        <p id="readout" class="hint mono"></p>
-
-        <h2>Test position</h2>
-        <section class="sim">
-          <p class="hint" style="margin-top:0">Your position as the wearer. Not your real location. Used when the source is Simulated.</p>
-          <form id="pos-form">
-            <label>Latitude <input id="lat" inputmode="decimal" autocomplete="off" /></label>
-            <label>Longitude <input id="lon" inputmode="decimal" autocomplete="off" /></label>
-            <button type="submit">Set</button>
-          </form>
-          <p id="pos-error" class="error"></p>
-          <div class="buttons">
-            <button id="place-north" disabled>Place me 150 m north of friend</button>
-            <button id="place-east" disabled>Place me 500 m east of friend</button>
-            <button id="step-toward" disabled>Step 10 m toward friend</button>
-            <button id="step-away" disabled>Step 10 m away from friend</button>
-          </div>
-          <h3>Heading</h3>
-          <div class="buttons">
-            <button id="turn-left">Turn left 22.5°</button>
-            <button id="turn-right">Turn right 22.5°</button>
-            <button id="face-friend" disabled>Face friend</button>
-            <button id="face-away" disabled>Face away from friend</button>
-            <button id="walk" class="wide" aria-pressed="false" disabled>Walk: off</button>
-          </div>
-          <p class="hint">Current test position: <span id="me">not set</span>. The friend buttons work once a live position exists.</p>
+        <section id="steps" class="steps" hidden>
+          <h2 class="label">How it works</h2>
+          <ol class="steps__list">
+            <li class="steps__item"><span class="steps__num">01</span><span>Send your link.</span></li>
+            <li class="steps__item"><span class="steps__num">02</span><span>They share live location in Telegram.</span></li>
+            <li class="steps__item"><span class="steps__num">03</span><span>Follow the arrow.</span></li>
+          </ol>
         </section>
-      </details>
-    </main>
+
+        <!-- With a link -->
+        <section id="lead" class="lead" hidden>
+          <h1 id="title" class="lead__title"></h1>
+          <p id="distance" class="distance" hidden><span id="distance-qual" class="distance__qual"></span><span id="distance-value" class="distance__value"></span><span id="distance-unit" class="distance__unit"></span></p>
+          <p id="status" class="status" hidden><span class="status__mark"></span><span class="spinner" aria-hidden="true"></span><span id="status-text"></span></p>
+        </section>
+        <code id="link" class="linkbox" hidden></code>
+        <div id="link-actions" class="actions" hidden>
+          <button id="copy" class="btn btn--primary" type="button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Copy link</span></button>
+          <button id="system-share" class="btn btn--secondary" type="button" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Share</span></button>
+          <p id="link-note" class="note" role="status"></p>
+        </div>
+        <p id="note" class="note"></p>
+        <p id="hint" class="hint" hidden><svg class="icon icon--lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4"/><path d="M3 14l1.5-6h2"/><path d="M21 14l-1.5-6h-2"/></svg><span id="hint-text"></span></p>
+        <section id="glasses" class="glasses" hidden>
+          <h2 class="label">On your glasses</h2>
+          <div id="glasses-display" class="glasses__display" role="img">
+            <svg id="glasses-arrow" class="glasses__arrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4L40 42L24 33L8 42Z" fill="currentColor"/></svg>
+            <div id="glasses-picture" class="glasses__picture" hidden><img id="glasses-img" alt="" /></div>
+            <div id="glasses-text" class="glasses__text"></div>
+          </div>
+        </section>
+        <section id="message" class="message" hidden><span id="message-label" class="label"></span><p id="message-text" class="message__text"></p></section>
+        <section id="replies" class="replies" hidden><h2 class="label">Your replies</h2><ol id="replies-list" class="replies__list"></ol></section>
+
+        <footer class="footer">
+          <p class="privacy">Locations are never stored. Your friend can stop anytime.</p>
+          <nav class="manage" aria-label="Manage">
+            <h2 class="label">Manage</h2>
+            <button id="unpair" class="manage__item" type="button" disabled>Unpair friend</button>
+            <button id="new-link" class="manage__item" type="button" disabled>New link</button>
+            <button id="start-over" class="manage__item manage__item--danger" type="button" disabled>Start over</button>
+            <p id="manage-note" class="note" role="status"></p>
+          </nav>
+
+          <details id="dev" class="dev">
+            <summary class="dev__summary"><span class="dev__title">Developer</span><span class="tag">SIMULATED</span><svg class="icon icon--sm dev__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+            <div class="dev__body">
+              <div class="dev__row"><span class="dev__label">Position source</span><div class="seg" role="radiogroup" aria-label="Position source"><label class="seg__opt"><input class="seg__input" type="radio" name="source" value="simulated" checked /><span class="seg__label">Simulated</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="source" value="phone" /><span class="seg__label">Phone</span></label></div></div>
+              <p id="phone-status" class="dev__note"></p>
+              <p id="phone-error" class="error"></p>
+              <form id="pos-form" class="dev__coords">
+                <label class="dev__field"><span class="dev__label">Latitude</span><input id="lat" class="dev__input" type="text" inputmode="decimal" autocomplete="off" /></label>
+                <label class="dev__field"><span class="dev__label">Longitude</span><input id="lon" class="dev__input" type="text" inputmode="decimal" autocomplete="off" /></label>
+                <button class="dev__set" type="submit">Set</button>
+              </form>
+              <p id="pos-error" class="error"></p>
+              <div class="dev__list">
+                <button id="place-north" class="dev__btn" type="button" disabled>Place me 150 m north of friend</button>
+                <button id="place-east" class="dev__btn" type="button" disabled>Place me 500 m east of friend</button>
+                <button id="step-toward" class="dev__btn" type="button" disabled>Step 10 m toward friend</button>
+                <button id="step-away" class="dev__btn" type="button" disabled>Step 10 m away from friend</button>
+              </div>
+              <div class="dev__grid">
+                <button id="turn-left" class="dev__btn" type="button">Turn left 22.5°</button>
+                <button id="turn-right" class="dev__btn" type="button">Turn right 22.5°</button>
+                <button id="face-friend" class="dev__btn" type="button" disabled>Face friend</button>
+                <button id="face-away" class="dev__btn" type="button" disabled>Face away from friend</button>
+              </div>
+              <label class="dev__row"><span class="dev__label">Walk 1.4 m/s</span><input id="walk" class="switch" type="checkbox" disabled /></label>
+              <div class="dev__row"><span class="dev__label">Arrow steps</span><div class="seg" role="radiogroup" aria-label="Arrow steps"><label class="seg__opt"><input class="seg__input" type="radio" name="steps" value="16" /><span class="seg__label">16</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="steps" value="8" /><span class="seg__label">8</span></label></div></div>
+              <div class="dev__row"><span class="dev__label">Arrow style</span><div class="seg" role="radiogroup" aria-label="Arrow style"><label class="seg__opt"><input class="seg__input" type="radio" name="style" value="code" /><span class="seg__label">Code</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="style" value="solid" /><span class="seg__label">Solid</span></label></div></div>
+              <div class="dev__row"><span class="dev__label">Arrow render</span><div class="seg" role="radiogroup" aria-label="Arrow render"><label class="seg__opt"><input class="seg__input" type="radio" name="render" value="image" /><span class="seg__label">Image</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="render" value="text" /><span class="seg__label">Text</span></label></div></div>
+              <div class="dev__row"><span class="dev__label">Animation</span><div class="seg" role="radiogroup" aria-label="Animation"><label class="seg__opt"><input class="seg__input" type="radio" name="anim" value="off" /><span class="seg__label">Off</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim" value="turn" /><span class="seg__label">Turn</span></label><label class="seg__opt"><input class="seg__input" type="radio" name="anim" value="pulse" /><span class="seg__label">Pulse</span></label></div></div>
+              <p id="readout" class="dev__readout"></p>
+            </div>
+          </details>
+          <p id="server" class="server"><span class="server__dot"></span><span id="server-label"></span></p>
+        </footer>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

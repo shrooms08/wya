@@ -1,24 +1,19 @@
-import type { Snapshot } from './api'
-import { statusLine } from './link-panel'
-import { REPLY_TEXT, type ReplyAttempt } from './interaction'
 import type { ArrowSteps } from './direction'
-import { destinationPoint, formatDistance, haversineMeters, initialBearingDeg, type LatLon } from './geo'
+import { destinationPoint, haversineMeters, initialBearingDeg, type LatLon } from './geo'
 import { getHeading, noteTeleport, setSimulatedHeading, type Heading } from './heading'
 import {
-  getPosition,
   getSimulatedPosition,
   getStatus,
   setSimulatedPosition,
   setSource,
   type PositionSource,
 } from './position'
-import type { Frame } from './screens'
 import type { ArrowStyle } from './arrows'
 import type { AnimMode } from './display'
 import { getSettings, updateSettings, type ArrowRender } from './settings'
 
-// Phone-side panel: the WebView's normal HTML page (not the glasses display).
-// Plain and functional; it will be redesigned later.
+// Developer section of the phone page (labelled SIMULATED): position source, test position,
+// heading, walking and arrow settings. Open in development, collapsed in production builds.
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const radios = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)]
@@ -37,14 +32,9 @@ export interface Readout {
 }
 
 export interface PanelView {
-  snapshot: Snapshot | null
-  connected: boolean
-  frame: Frame
   readout: Readout
-  /** Friend's last message, if under 10 minutes old. */
-  message: { text: string; ageMs: number } | null
-  /** Last reply attempts, newest first. */
-  attempts: readonly ReplyAttempt[]
+  /** Metres to the friend, when known. */
+  meters: number | null
 }
 
 let getFriend: () => LatLon | null = () => null
@@ -65,8 +55,7 @@ function currentHeading(): number {
 function setWalking(on: boolean): void {
   if (walkTimer) clearInterval(walkTimer)
   walkTimer = null
-  $('walk').setAttribute('aria-pressed', String(on))
-  $('walk').textContent = on ? 'Walk: ON (1.4 m/s)' : 'Walk: off'
+  $<HTMLInputElement>('walk').checked = on
   if (!on) return
   walkTimer = setInterval(() => {
     const me = getSimulatedPosition()
@@ -83,19 +72,8 @@ function setWalking(on: boolean): void {
 export function initPanel(friend: () => LatLon | null): void {
   getFriend = friend
 
-  // Simulator controls: open in development; in a production build hidden behind "Developer".
-  const sim = $<HTMLDetailsElement>('simulator')
-  if (import.meta.env.DEV) {
-    sim.open = true
-  } else {
-    sim.hidden = true
-    const toggle = $<HTMLButtonElement>('dev-toggle')
-    toggle.hidden = false
-    toggle.addEventListener('click', () => {
-      sim.hidden = !sim.hidden
-      toggle.textContent = sim.hidden ? 'Developer' : 'Hide developer tools'
-    })
-  }
+  // Developer section: open in development, collapsed in a production build.
+  $<HTMLDetailsElement>('dev').open = import.meta.env.DEV
 
   for (const r of radios('source')) {
     r.addEventListener('change', () => {
@@ -157,38 +135,27 @@ export function initPanel(friend: () => LatLon | null): void {
     const b = bearingToFriend(getSimulatedPosition())
     if (b !== null) setSimulatedHeading(b + 180)
   })
-  $('walk').addEventListener('click', () => setWalking(!walkTimer))
+  $<HTMLInputElement>('walk').addEventListener('change', (e) => setWalking((e.target as HTMLInputElement).checked))
   setWalking(false)
 }
 
-const RESULT_LABEL = { sending: 'sending…', sent: 'sent', rate_limited: 'too fast (wait a moment)', failed: 'not sent', unauthorized: 'not sent (link no longer exists)' }
-
-export function updatePanel({ snapshot, connected, frame, readout, message, attempts }: PanelView): void {
-  $('message').textContent = message ? `“${message.text}” · ${Math.round(message.ageMs / 60000)} min ago` : '—'
-  $('replies').textContent = attempts.length
-    ? attempts
-        .map((a) => `${new Date(a.at).toTimeString().slice(0, 8)}  ${REPLY_TEXT[a.key]}: ${RESULT_LABEL[a.result]}`)
-        .join('\n')
-    : 'none yet'
-
-  const s = snapshot?.state
-  $('server').textContent = connected ? (snapshot ? 'connected' : 'connecting…') : 'no connection (retrying)'
-  $('friend').textContent = s?.friendName ?? '—'
-  $('status').textContent = statusLine(s)
+export function updatePanel({ readout, meters }: PanelView): void {
+  const me = getSimulatedPosition()
+  const h = readout.heading
+  $('readout').textContent = [
+    `sim ${me ? `${me.lat.toFixed(5)},${me.lon.toFixed(5)}` : 'not set'}`,
+    `hdg ${h ? `${deg(h.deg)} (${h.source})` : 'none'}`,
+    `brg ${deg(readout.bearing)}`,
+    meters === null ? null : `${Math.round(meters)} m`,
+    `rel ${deg(readout.relAngle)}`,
+    `sector ${readout.sector ?? '—'}`,
+    `anim ${readout.anim}`,
+    `image sends ${readout.imageSends}`,
+  ]
+    .filter((x) => x !== null)
+    .join(' · ')
 
   const friend = getFriend()
-  const wearer = getPosition() // active source
-  const me = getSimulatedPosition()
-  $('distance').textContent = friend && wearer ? formatDistance(haversineMeters(wearer, friend)) : '—'
-  $('me').textContent = me ? `${me.lat.toFixed(6)}, ${me.lon.toFixed(6)}` : 'not set'
-  const image = frame.image === null ? '' : frame.image === 'ring' ? '[ring] ' : `[arrow ${String(frame.image).padStart(2, '0')}] `
-  $('glasses').textContent = image + frame.texts.filter((t) => t !== '').join('\n')
-
-  const h = readout.heading
-  $('readout').textContent =
-    `bearing to friend ${deg(readout.bearing)} · heading ${h ? `${deg(h.deg)} (${h.source})` : 'none'} · ` +
-    `relative ${deg(readout.relAngle)} · sector ${readout.sector ?? '—'} · animation ${readout.anim} · image sends ${readout.imageSends}`
-
   const { arrowSteps, arrowRender, arrowStyle, arrowAnim } = getSettings()
   for (const r of radios('steps')) r.checked = Number(r.value) === arrowSteps
   for (const r of radios('render')) r.checked = r.value === arrowRender
@@ -203,7 +170,7 @@ export function updatePanel({ snapshot, connected, frame, readout, message, atte
     $<HTMLButtonElement>(id).disabled = noFriend || !me || !simulated
   }
   for (const id of ['turn-left', 'turn-right']) $<HTMLButtonElement>(id).disabled = !simulated
-  $<HTMLButtonElement>('walk').disabled = !me || !simulated
+  $<HTMLInputElement>('walk').disabled = !me || !simulated
 }
 
 function renderSource(): void {

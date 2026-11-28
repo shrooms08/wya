@@ -29,6 +29,17 @@ export function keyOfPath(path: string): string | null {
   return imageKey(style, m[2] === undefined ? 'ring' : Number(m[2]), (m[3] as AnimFrame | undefined) ?? 'full')
 }
 
+const urlByKey = new Map<string, string>()
+for (const [path, url] of Object.entries(urls)) {
+  const key = keyOfPath(path)
+  if (key) urlByKey.set(key, url)
+}
+
+/** URL of a still picture ('ring') in a style, for the phone page's glasses preview. */
+export function pictureUrl(style: ArrowStyle, picture: string): string | null {
+  return picture === 'ring' ? (urlByKey.get(imageKey(style, 'ring', 'full')) ?? null) : null
+}
+
 /** Fetch every arrow image once at startup. Missing images are skipped. */
 export async function preloadArrowImages(): Promise<Map<string, number[]>> {
   const images = new Map<string, number[]>()
