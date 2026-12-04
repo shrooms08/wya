@@ -24,7 +24,7 @@ Share your live location here and their glasses will point the way:
 2. Tap Location
 3. Tap Share My Live Location and pick how long
 
-You can stop sharing anytime, or send /stop to disconnect. Your location is never stored.`;
+You can stop sharing anytime, or send /stop to disconnect. Your location is never saved. It is forgotten when you stop sharing.`;
 
 export const alreadyConnected = (wearer: string) =>
   `You are already connected to ${bold(wearer)}. Share your live location here whenever you are ready: paperclip, Location, Share My Live Location.`;

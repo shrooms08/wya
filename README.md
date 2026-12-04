@@ -6,7 +6,7 @@ Wya is an app for Even Realities G2 glasses that shows an arrow and the distance
 
 Demo video: TBA
 
-Download: [Wya 0.1.1 (hackathon build)](https://github.com/shrooms08/wya/releases/tag/v0.1.1) · Live server: `https://wya-production-1804698f.up.railway.app` · Telegram bot: [@wya_g2_bot](https://t.me/wya_g2_bot)
+Download: [Wya 0.1.2 (hackathon build)](https://github.com/shrooms08/wya/releases/tag/v0.1.2) · Live server: `https://wya-production-1804698f.up.railway.app` · Telegram bot: [@wya_g2_bot](https://t.me/wya_g2_bot)
 
 Built for the Heads Up: Even Realities Hackathon (DoraHacks), Track 01 Messaging & News, with a Telegram integration at its core.
 
@@ -130,24 +130,25 @@ Previews: [contour arrows](docs/arrows-preview.png), [animation frames](docs/arr
 
 - **Glasses app** (`app/`): TypeScript and Vite. It runs in the Even app's WebView and draws on the glasses with the Even Hub SDK: text containers, one image container and a text menu. It works out the distance and bearing, and the wearer's heading from the direction of travel. The phone page holds onboarding, the link, and the developer controls.
 - **Server** (`server/`): Node.js and TypeScript, with grammY for the bot and Hono for the HTTP API. It runs as one process with long polling, so it needs no public webhook. It is live at `https://wya-production-1804698f.up.railway.app` (`GET /health`).
-- **Telegram bot:** [@wya_g2_bot](https://t.me/wya_g2_bot). It reads live locations (including the ones Telegram sends as message edits), plain text, and /start and /stop.
+- **Telegram bot:** [@wya_g2_bot](https://t.me/wya_g2_bot). It reads live locations (including the ones Telegram sends as message edits), plain text, and /start, /help and /stop.
 - **Position quality:**
   - Positions are timed by Telegram's timestamps, so a backlog after downtime resolves correctly.
   - A weak fix (worse than 50 m) doesn't replace a good one less than 2 minutes old.
   - A share is marked stopped when Telegram ends it, or when its live period runs out.
-- **Tests:** 178 unit tests in the app (`cd app && npm test`): geometry, heading, arrow choice, image files, display queue, gestures, sessions, API client, and the phone page in every state. The server has offline tests with 116 checks (`cd server && npm test`), fed fake Telegram updates with no network: weak fixes, backlog after downtime, friend messages, replies and rate limits, wearer keys, the pairing rule, link management, expiry, logs, CORS and restarts. CI (GitHub Actions) typechecks, tests and builds both on every push.
+- **Tests:** 178 unit tests in the app (`cd app && npm test`): geometry, heading, arrow choice, image files, display queue, gestures, sessions, API client, and the phone page in every state. The server has 18 offline tests (`cd server && npm test`), fed fake Telegram updates with no network: bot messages, startup and deploy overlap, clearing the position, weak fixes, backlog after downtime, replies and rate limits, wearer keys, the pairing rule, link management, expiry, logs, CORS and restarts. CI (GitHub Actions) typechecks, tests and builds both on every push.
 
 ## Privacy and security
 
 **What the friend shares, and how they stop.**
 
 - The friend chooses to share their Telegram live location with the bot, for a duration they pick.
-- They can stop at any time in Telegram, or send /stop to unpair.
+- They can stop at any time in Telegram, or send /stop to disconnect. /help explains how Wya works.
 - Short text messages reach the glasses. Photos, voice notes and files don't; the bot says so.
 
 **What the server keeps.**
 
-- **In memory only** (gone when the server restarts): the friend's position, its accuracy and heading, and their latest text message (kept at most 10 minutes).
+- **In memory only, while sharing:** the friend's latest position, with its accuracy and heading. It is cleared when sharing stops or either side disconnects, and it is never written to disk.
+- **In memory only, for at most 10 minutes:** the friend's latest text message.
 - **On disk:** each session's public link code, the wearer's name, a SHA-256 fingerprint of the wearer key, when it was created and last used, and who the friend is (Telegram chat id and first name). Locations and messages are never written to disk.
 - **Expiry:** sessions that never get a friend are deleted after 24 hours; sessions unused for 7 days are deleted.
 - **Logs:** times and accuracy only. No coordinates, no names.
@@ -182,7 +183,7 @@ Previews: [contour arrows](docs/arrows-preview.png), [animation frames](docs/arr
 | Not yet verified on physical glasses | We tested in the Even Hub simulator only | Not yet checked: the arrow image format (sent as PNG; raw 4-bit grey also rendered correctly in the simulator and could replace it), pulse-animation load on Bluetooth (the default animation is the lighter "turn"), long press versus the system menu, copying the link, and phone location (if it fails, the app falls back to the simulated position and says why). |
 | The thin contour lines are verified in the simulator only | The simulator shows the 16 grey levels exactly; physical glasses may render dim, one-pixel lines fainter | The outline that carries the direction is 2 pixels at full brightness. If the inner lines look too faint on real glasses, switch the arrow style to "solid" in the Developer section (or set `ARROW_STYLE` in `app/src/config.ts`). |
 | The packaged app's web origin is not documented | The Even Hub docs don't say what origin a packaged app sends | The server allows the origin through `ALLOWED_ORIGINS`, and logs any origin it refuses. The wearer key, not CORS, is the protection. |
-| Some state is kept in memory only | Privacy: positions and messages never touch disk | After a server restart, pairings are kept (on disk) and the friend's position returns with their next live-location update. |
+| Some state is kept in memory only | Privacy: positions and messages never touch disk | Sessions and pairings are on disk (a Railway volume), so they survive restarts and new deploys. The friend's position returns with their next live-location update. |
 | One server instance | A Telegram bot can be long-polled by one process at a time | Fine at hackathon scale. A webhook would allow more instances later. |
 
 ## Run it
@@ -209,7 +210,7 @@ The live server is `https://wya-production-1804698f.up.railway.app` and its bot 
 **(c) Real G2 glasses**
 
 1. `git clone https://github.com/shrooms08/wya.git && cd wya/app && npm install`
-2. `npm run pack` (writes `out.ehpk`, which talks to the live server only). The same file is attached to the [v0.1.1 release](https://github.com/shrooms08/wya/releases/tag/v0.1.1) as `wya-0.1.1.ehpk`.
+2. `npm run pack` (writes `out.ehpk`, which talks to the live server only). The same file is attached to the [v0.1.2 release](https://github.com/shrooms08/wya/releases/tag/v0.1.2) as `wya-0.1.2.ehpk`.
 3. `npx evenhub login`
 4. `npx evenhub create out.ehpk --name Wya --tagline "Follow the arrow to your friend"` (for later versions: `npx evenhub upload out.ehpk -m "what changed"`)
 5. In the Even Realities phone app: **Me → Apps → Private builds → Wya → Install**, then open Wya from the app's Even Hub tab.

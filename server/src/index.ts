@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { GrammyError } from "grammy";
 import { config } from "./config.js";
-import { createBot, registerCommands, sendText } from "./bot.js";
+import { createBot, pollTelegram, registerCommands, sendText } from "./bot.js";
 import { createHttpApp } from "./http.js";
 import {
   allSessions,
@@ -123,8 +123,5 @@ if (await connectTelegram()) {
 
   telegram = "ok";
   console.log(`Bot @${username} ready.`);
-  await bot.start({
-    allowed_updates: ["message", "edited_message"],
-    onStart: () => console.log("Bot is polling Telegram (long polling)."),
-  });
+  await pollTelegram(bot, () => stopping);
 }

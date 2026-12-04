@@ -1,4 +1,4 @@
-import { Bot, type Api, type Context } from "grammy";
+import { Bot, GrammyError, type Api, type Context } from "grammy";
 import type { Location, Message } from "grammy/types";
 import { config } from "./config.js";
 import { hhmmss, logStop, who } from "./log.js";
@@ -52,6 +52,35 @@ export async function registerCommands(api: Api): Promise<void> {
     console.log("Command menu registered.");
   } catch (err) {
     console.error(`Command menu not registered: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+/**
+ * Long polling that survives a deploy overlap. While an older copy of the bot is still polling,
+ * Telegram answers 409 and grammY gives up; we wait (2, 4, 6 ... 15 s) and start again, so the
+ * process and its HTTP server stay up. Logged once per overlap, again only if it drags on.
+ */
+export async function pollTelegram(bot: Bot, isStopping: () => boolean): Promise<void> {
+  let attempt = 0;
+  let announced = false;
+  while (!isStopping()) {
+    const startedAt = Date.now();
+    try {
+      await bot.start({
+        allowed_updates: ["message", "edited_message"],
+        onStart: () => {
+          if (!announced) console.log("Bot is polling Telegram (long polling).");
+          announced = true;
+        },
+      });
+      return; // stopped on purpose
+    } catch (err) {
+      if (!(err instanceof GrammyError) || err.error_code !== 409) throw err;
+      if (Date.now() - startedAt > 60_000) attempt = 0; // a new overlap, not the previous one
+      attempt++;
+      if (attempt % 10 === 1) console.log("Another copy of the bot is still polling Telegram (normal during a deploy). Retrying until it stops.");
+      await new Promise((r) => setTimeout(r, Math.min(15, attempt * 2) * 1000));
+    }
   }
 }
 

@@ -60,7 +60,7 @@ describe("/start", () => {
       "<b>Minos</b> is trying to find you.\n\n" +
         "Share your live location here and their glasses will point the way:\n" +
         "1. Tap the paperclip\n2. Tap Location\n3. Tap Share My Live Location and pick how long\n\n" +
-        "You can stop sharing anytime, or send /stop to disconnect. Your location is never stored.",
+        "You can stop sharing anytime, or send /stop to disconnect. Your location is never saved. It is forgotten when you stop sharing.",
     );
   });
 
