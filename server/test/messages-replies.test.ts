@@ -32,7 +32,7 @@ describe("Friend messages, other content, replies and rate limits, friend leaves
     const realLog = console.log;
     console.log = (...a: any[]) => { logs.push(a.join(" ")); };
 
-    const { createBot } = await import("../src/bot.ts");
+    const { createBot, sendText } = await import("../src/bot.ts");
     const { createHttpApp } = await import("../src/http.ts");
     const { restoreSessions, ensureDevSession } = await import("../src/sessions.ts");
 
@@ -45,7 +45,7 @@ describe("Friend messages, other content, replies and rate limits, friend leaves
     });
     restoreSessions();
     ensureDevSession("DEMO01", "Minos", "dev-wearer-key-for-offline-simulation-0123456789");
-    const app = createHttpApp({ friendLink: (c: string) => c, sendToFriend: (id: number, t: string) => bot.api.sendMessage(id, t), limits: { ipPerSecond: 1e6, statePerSecond: 1e6 } });
+    const app = createHttpApp({ friendLink: (c: string) => c, sendToFriend: (id: number, t: string) => sendText(bot.api, id, t), limits: { ipPerSecond: 1e6, statePerSecond: 1e6 } });
 
     const check = (label: string, ok: boolean, extra?: unknown) => expect.soft(ok, `${label}${extra !== undefined && !ok ? ` -> ${JSON.stringify(extra)}` : ""}`).toBe(true);
     const state = async () => (await (await app.request("/api/state", { headers: AUTH })).json()) as any;
@@ -71,7 +71,7 @@ describe("Friend messages, other content, replies and rate limits, friend leaves
     let st = await state();
     check("friend text stored, trimmed and whitespace collapsed", st.friendMessage?.text === "I'm by the big fountain");
     check("friendMessage has id and Telegram time", st.friendMessage?.id === mid && st.friendMessage?.at === new Date(now() * 1000).toISOString());
-    check("friend gets the acknowledgement", toAda().at(-1) === "Shown on Minos's glasses.");
+    check("friend gets the acknowledgement", toAda().at(-1) === "Shown on <b>Minos</b>'s glasses.");
     check("message text is never logged", !logs.some((l) => l.includes("fountain")) && logs.some((l) => l.startsWith("MSG") && l.includes("23 chars")));
     advance(30);
     await text(ADA, "x".repeat(200));
@@ -105,12 +105,12 @@ describe("Friend messages, other content, replies and rate limits, friend leaves
 
     // ---------- Replies and rate limit ----------
     let r = await reply("where_are_you");
-    check("where_are_you sends the new text", r.status === 200 && toAda().at(-1) === "Minos: Where are you? Share your live location: paperclip, Location, Share My Live Location.");
+    check("where_are_you sends the new text", r.status === 200 && toAda().at(-1) === "<b>Minos</b>: Where are you? Share your live location: paperclip, Location, Share My Live Location.");
     r = await reply("on_my_way");
     check("second reply within 2 s -> 429 with a clear error", r.status === 429 && r.body.error === "rate_limited" && r.body.retryAfterSeconds >= 1, r);
     advance(2);
     r = await reply("on_my_way");
-    check("after 2 s -> accepted", r.status === 200 && toAda().at(-1) === "Minos: On my way");
+    check("after 2 s -> accepted", r.status === 200 && toAda().at(-1) === "<b>Minos</b>: On my way");
     r = await reply("free text please");
     check("free text still rejected (400)", r.status === 400);
     let accepted = 2;

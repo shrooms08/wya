@@ -53,7 +53,7 @@ describe("Restart: pairings persist, live shares resume", () => {
     await s.feed({ message: msg({ message_id: 1, location: { latitude: 1, longitude: 2, live_period: 900 } }) });
     expect(s.sent.at(-1), "unpaired reply text").toContain("I do not know who you are sharing with yet.");
     await s.feed(cmd("/start DEMO01", 2));
-    expect(s.sent.at(-1), "pairing reply mentions /stop").toContain("Send /stop to unpair.");
+    expect(s.sent.at(-1), "pairing reply mentions /stop").toContain("send /stop to disconnect");
     await s.feed({ message: msg({ message_id: 10, location: { latitude: 52.5, longitude: 13.4, live_period: 3600, horizontal_accuracy: 12, heading: 90 } }) });
     await s.feed({ edited_message: msg({ edit_date: now + 3, location: { latitude: 52.51, longitude: 13.41, live_period: 3600, horizontal_accuracy: 8, heading: 91 } }) });
     expect((await s.state()).status, "live before restart").toBe("live");
@@ -72,12 +72,12 @@ describe("Restart: pairings persist, live shares resume", () => {
     await s.feed({ edited_message: msg({ edit_date: now + 9, location: { latitude: 52.52, longitude: 13.42, live_period: 3600, horizontal_accuracy: 6 } }) });
     const st = await s.state();
     expect(st.status === "live" && st.lat === 52.52, "resumed edit tracked as live").toBe(true);
-    expect(s.sent.length, "no 'Sharing with' re-announcement").toBe(before);
+    expect(s.sent.length, "no 'You are sharing with' re-announcement").toBe(before);
     await s.feed({ edited_message: msg({ edit_date: now + 12, location: { latitude: 52.53, longitude: 13.43, live_period: 3600 } }) });
     expect((await s.state()).lat, "following edit tracked").toBe(52.53);
     expect(/52\.5|latitude|longitude|accuracy|heading/i.test(fileText()), "file still has no coordinates").toBe(false);
     await s.feed(cmd("/stop", 20));
-    expect(s.sent.at(-1), "/stop reply").toBe("You are unpaired. Minos can no longer see your location.");
+    expect(s.sent.at(-1), "/stop reply").toBe("You are disconnected. <b>Minos</b> can no longer see your location.");
     const after = await s.state();
     expect(after.status === "friend_left" && after.lat === null, "/stop cleared pairing and location").toBe(true);
     expect(JSON.parse(fileText()).sessions.every((p: { friendChatId: number | null }) => p.friendChatId === null), "/stop removed the pairing from the file").toBe(true);

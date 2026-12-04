@@ -155,7 +155,7 @@ describe("Live locations: weak fixes, stale threshold, backlog after downtime, u
     check("backlog: LOC lines show Telegram time and late=", backlogLogs.some((l) => l.startsWith("LOC") && l.includes("late=300s")) && backlogLogs.some((l) => l.includes("late=20s")));
     check("backlog: no LOC line for the expired share", !backlogLogs.some((l) => l.startsWith("LOC") && l.includes(" 40.0")));
     check("backlog: gap uses Telegram times", backlogLogs.some((l) => l.includes("41.001 -4 acc=8 gap=240s")));
-    check("backlog: 'Sharing with' sent once for the current share", sent.filter((x) => x.startsWith("55:")).length === sentBefore + 1);
+    check("backlog: 'You are sharing with' sent once for the current share", sent.filter((x) => x.startsWith("55:")).length === sentBefore + 1);
     advance(101);
     check("backlog: stale 121 s after the last Telegram time", (await stateB()).status === "stale");
   });

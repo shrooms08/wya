@@ -1,7 +1,8 @@
-import { Bot, type Context } from "grammy";
+import { Bot, type Api, type Context } from "grammy";
 import type { Location, Message } from "grammy/types";
 import { config } from "./config.js";
 import { hhmmss, logStop, who } from "./log.js";
+import * as messages from "./messages.js";
 import {
   LIVE_PERIOD_INDEFINITE,
   friendLeaves,
@@ -13,10 +14,6 @@ import {
   recordFriendMessage,
   type Session,
 } from "./sessions.js";
-
-const UNPAIRED_REPLY =
-  "I do not know who you are sharing with yet. Open the link you were sent and tap Start, " +
-  "then share your live location again.";
 
 /** Acknowledge friend text at most once per minute; hint about other content once per 10 min. */
 const ACK_COOLDOWN_MS = 60 * 1000;
@@ -41,6 +38,23 @@ const lastUnpairedReplyAt = new Map<number, number>();
  * PRIVACY: coordinates and raw updates from UNPAIRED chats are never logged.
  */
 
+/** The one way a message reaches a friend: HTML, no link previews. `text` comes from messages.ts. */
+export function sendText(api: Api, chatId: number, text: string) {
+  return api.sendMessage(chatId, text, messages.SEND_OPTIONS);
+}
+
+const answer = (ctx: Context, text: string) => ctx.reply(text, messages.SEND_OPTIONS);
+
+/** Telegram's command menu. Best effort: a failure is logged and never thrown. */
+export async function registerCommands(api: Api): Promise<void> {
+  try {
+    await api.setMyCommands(messages.COMMANDS);
+    console.log("Command menu registered.");
+  } catch (err) {
+    console.error(`Command menu not registered: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
 export function createBot(token: string): Bot {
   const bot = new Bot(token);
 
@@ -58,6 +72,9 @@ export function createBot(token: string): Bot {
   const dm = bot.chatType("private");
   dm.command("start", onStart);
   dm.command("stop", onStop);
+  dm.command("help", async (ctx) => {
+    await answer(ctx, messages.help());
+  });
   dm.on("message:location", onNewLocation);
   dm.on("edited_message:location", onEditedLocation);
   dm.on("message:text", onFriendText);
@@ -73,9 +90,13 @@ export function createBot(token: string): Bot {
 
 async function onStart(ctx: Context): Promise<void> {
   const code = String(ctx.match ?? "").trim().toUpperCase();
-  const session = code ? getSessionByCode(code) : undefined;
+  if (!code) {
+    await answer(ctx, messages.intro());
+    return;
+  }
+  const session = getSessionByCode(code);
   if (!session || !ctx.chat) {
-    await ctx.reply("This link is invalid or has expired. Ask for a new one.");
+    await answer(ctx, messages.linkNotValid());
     return;
   }
   const friendName = ctx.from?.first_name || "Friend";
@@ -83,28 +104,24 @@ async function onStart(ctx: Context): Promise<void> {
   const result = pairFriend(session, ctx.chat.id, friendName);
   if (result === "taken") {
     console.log(`PAIR ${hhmmss()} refused: link already in use`);
-    await ctx.reply(`This link is already in use. Ask ${session.wearerName} for a new one.`);
+    await answer(ctx, messages.linkInUse(session.wearerName));
     return;
   }
   lastUnpairedReplyAt.delete(ctx.chat.id);
   console.log(`PAIR ${hhmmss()} ${who(friendName)} ${result === "paired" ? "paired" : "reopened the link"}`);
-  await ctx.reply(
-    `${session.wearerName} is trying to find you. Share your LIVE location here: ` +
-      "tap the attach (paperclip) icon, Location, then Share My Live Location, " +
-      "and pick a duration. You can stop anytime. Send /stop to unpair.",
-  );
+  await answer(ctx, result === "paired" ? messages.welcome(session.wearerName) : messages.alreadyConnected(session.wearerName));
 }
 
 async function onStop(ctx: Context): Promise<void> {
   const session = ctx.chat ? getSessionByFriendChat(ctx.chat.id) : undefined;
   if (!session) {
-    await ctx.reply("You are not paired with anyone.");
+    await answer(ctx, messages.notConnected());
     return;
   }
   const { wearerName, friendName } = session;
   friendLeaves(session);
   console.log(`UNPAIR ${hhmmss()} ${who(friendName)} sent /stop`);
-  await ctx.reply(`You are unpaired. ${wearerName} can no longer see your location.`);
+  await answer(ctx, messages.disconnected(wearerName));
 }
 
 /**
@@ -123,7 +140,7 @@ async function onFriendText(ctx: Context): Promise<void> {
   const now = Date.now();
   if (now - (lastAckAt.get(session.code) ?? 0) >= ACK_COOLDOWN_MS) {
     lastAckAt.set(session.code, now);
-    await ctx.reply(`Shown on ${session.wearerName}'s glasses.`);
+    await answer(ctx, messages.shownOnGlasses(session.wearerName));
   }
 }
 
@@ -136,7 +153,7 @@ async function onOtherContent(ctx: Context): Promise<void> {
   const now = Date.now();
   if (now - (lastOtherHintAt.get(session.code) ?? 0) < OTHER_CONTENT_COOLDOWN_MS) return;
   lastOtherHintAt.set(session.code, now);
-  await ctx.reply("Only text and live location reach the glasses.");
+  await answer(ctx, messages.onlyTextAndLocation());
 }
 
 /** Unpaired chat sent a NEW location message: hint at most once per 10 minutes. Logs nothing. */
@@ -148,7 +165,7 @@ async function replyUnpaired(ctx: Context, chatId: number): Promise<void> {
     if (now - at >= UNPAIRED_REPLY_COOLDOWN_MS) lastUnpairedReplyAt.delete(id);
   }
   lastUnpairedReplyAt.set(chatId, now);
-  await ctx.reply(UNPAIRED_REPLY);
+  await answer(ctx, messages.unknownChat());
 }
 
 async function onNewLocation(ctx: Context): Promise<void> {
@@ -162,7 +179,7 @@ async function onNewLocation(ctx: Context): Promise<void> {
     return;
   }
   if (loc.live_period === undefined) {
-    await ctx.reply("That is a one-time pin. Please choose Share My Live Location instead.");
+    await answer(ctx, messages.oneTimePin());
     return;
   }
   await applyLive(ctx, session, msg, loc, { resumed: false });
@@ -247,6 +264,6 @@ async function applyLive(
   );
 
   if (!wasLive && !resumed) {
-    await ctx.api.sendMessage(msg.chat.id, `Sharing with ${session.wearerName}. Stop anytime from this chat.`);
+    await sendText(ctx.api, msg.chat.id, messages.sharing(session.wearerName));
   }
 }

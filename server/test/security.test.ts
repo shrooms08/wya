@@ -109,11 +109,11 @@ describe("Security: wearer keys, pairing rule, link management, expiry, limits, 
     r = await state(A.wearerKey);
     check("first user to open the link becomes the friend", r.json.paired === true && r.json.friendName === "Ada");
     await start(BOB, A.code);
-    check("hijack: a different user is refused with the right message", lastTo(77) === "This link is already in use. Ask Minos for a new one.");
+    check("hijack: a different user is refused with the right message", lastTo(77) === "This link is already in use. Ask <b>Minos</b> for a new one.");
     r = await state(A.wearerKey);
     check("hijack: the friend is not replaced", r.json.friendName === "Ada");
     await start(ADA, A.code);
-    check("the same friend reopening the link is fine", (await state(A.wearerKey)).json.friendName === "Ada" && lastTo(42)?.includes("is trying to find you"));
+    check("the same friend reopening the link is fine", (await state(A.wearerKey)).json.friendName === "Ada" && lastTo(42)?.startsWith("You are already connected to <b>Minos</b>."));
 
     // ---------- Logs without coordinates or names ----------
     const now = () => Math.floor(fake / 1000);
@@ -148,7 +148,7 @@ describe("Security: wearer keys, pairing rule, link management, expiry, limits, 
     check("rotate: new code and link, friend notified", r.status === 200 && newCode !== A.code && r.json.link === link(newCode) && (lastTo(77) ?? "").includes("made a new link"));
     check("rotate: friend unpaired", (await state(A.wearerKey)).json.status === "waiting_for_friend");
     await start(ADA, A.code);
-    check("rotate: the old link no longer works", lastTo(42) === "This link is invalid or has expired. Ask for a new one.");
+    check("rotate: the old link no longer works", lastTo(42) === "This link is not valid anymore. Ask your friend to send you a new one.");
     await start(ADA, newCode);
     check("rotate: the new link works", (await state(A.wearerKey)).json.friendName === "Ada");
     check("rotate: same wearer key keeps working", (await state(A.wearerKey)).status === 200);
@@ -159,7 +159,7 @@ describe("Security: wearer keys, pairing rule, link management, expiry, limits, 
     check("delete: the key no longer works", (await state(A.wearerKey)).status === 401);
     check("delete: gone from disk", !readFileSync(DATA + "/sessions.json", "utf8").includes(newCode));
     await start(BOB, newCode);
-    check("delete: its link no longer works", lastTo(77) === "This link is invalid or has expired. Ask for a new one.");
+    check("delete: its link no longer works", lastTo(77) === "This link is not valid anymore. Ask your friend to send you a new one.");
 
     // ---------- Creation limit ----------
     // 1 session created above (+3 rejected before the limiter); 4 more allowed this hour, then 429.

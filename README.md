@@ -52,9 +52,11 @@ Wya replaces that with an arrow on your glasses and a one-press reply, while you
 **The friend (Telegram only)**
 
 1. Open the link: it starts a chat with [@wya_g2_bot](https://t.me/wya_g2_bot).
-2. Tap the paperclip, **Location**, **Share My Live Location**, and pick a duration.
+   The bot says who is looking for them ("**Tunde** is trying to find you.") and how to share.
+2. Tap the paperclip, **Location**, **Share My Live Location**, and pick how long.
+   The bot confirms: "You are sharing with **Tunde**. Their glasses are pointing to you now."
 3. Optionally send a short text ("By the fountain, red jacket"); it appears on the wearer's glasses.
-4. Stop sharing at any time in Telegram, or send /stop to unpair.
+4. Stop sharing at any time in Telegram, or send /stop to disconnect. /help explains how Wya works.
 
 ## Read and write
 

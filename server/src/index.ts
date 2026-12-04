@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { GrammyError } from "grammy";
 import { config } from "./config.js";
-import { createBot } from "./bot.js";
+import { createBot, registerCommands, sendText } from "./bot.js";
 import { createHttpApp } from "./http.js";
 import {
   allSessions,
@@ -28,9 +28,9 @@ const friendLink = (code: string) => `https://t.me/${username}?start=${code}`;
 
 const app = createHttpApp({
   friendLink,
-  sendToFriend: (chatId, text) => bot.api.sendMessage(chatId, text),
+  sendToFriend: (chatId, text) => sendText(bot.api, chatId, text),
   notifyFriend: (chatId, text) => {
-    bot.api.sendMessage(chatId, text).catch(() => undefined);
+    sendText(bot.api, chatId, text).catch(() => undefined);
   },
   allowedOrigins: config.allowedOrigins,
   allowDevOrigins: config.allowDevOrigins,
@@ -118,6 +118,8 @@ if (await connectTelegram()) {
     }
   }, 5_000);
   slowSweep = setInterval(() => sweepExpiredSessions(), 10 * 60_000);
+
+  void registerCommands(bot.api); // not awaited: must never delay or stop startup
 
   telegram = "ok";
   console.log(`Bot @${username} ready.`);

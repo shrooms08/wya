@@ -4,6 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { bearerToken } from "./keys.js";
+import * as messages from "./messages.js";
 import { RateLimiter } from "./ratelimit.js";
 import {
   createSession,
@@ -29,14 +30,6 @@ import {
 function iso(ms: number | null): string | null {
   return ms === null ? null : new Date(ms).toISOString();
 }
-
-/** Preset replies. Free text is never accepted. */
-const REPLIES = {
-  where_are_you: "Where are you? Share your live location: paperclip, Location, Share My Live Location.",
-  on_my_way: "On my way",
-  where_exactly: "Where exactly?",
-  i_see_you: "I can see you",
-} as const;
 
 export interface HttpDeps {
   friendLink: (code: string) => string;
@@ -222,8 +215,8 @@ export function createHttpApp(deps: HttpDeps): Hono<Env> {
     const session = c.get("session");
     const body = await readJson(c.req.raw);
     const key = typeof body?.key === "string" ? body.key : "";
-    if (!Object.hasOwn(REPLIES, key)) {
-      return c.json({ ok: false, error: `key must be one of: ${Object.keys(REPLIES).join(", ")}` }, 400);
+    if (!Object.hasOwn(messages.REPLIES, key)) {
+      return c.json({ ok: false, error: `key must be one of: ${Object.keys(messages.REPLIES).join(", ")}` }, 400);
     }
     if (session.friendChatId === null) return c.json({ ok: false, error: "not_paired" }, 409);
     const gap = limits.replyGap.hit(session.keyHash);
@@ -232,7 +225,7 @@ export function createHttpApp(deps: HttpDeps): Hono<Env> {
     if (minute > 0) return tooMany(c, minute, "Too many replies. Wait a moment.");
 
     try {
-      await sendToFriend(session.friendChatId, `${session.wearerName}: ${REPLIES[key as keyof typeof REPLIES]}`);
+      await sendToFriend(session.friendChatId, messages.reply(session.wearerName, key as keyof typeof messages.REPLIES));
     } catch (err) {
       console.error("ERROR sending reply to friend:", err instanceof Error ? err.message : err);
       return c.json({ ok: false, error: "telegram_send_failed" }, 502);
@@ -242,21 +235,21 @@ export function createHttpApp(deps: HttpDeps): Hono<Env> {
 
   app.post("/api/session/unpair", wearer, (c) => {
     const session = c.get("session");
-    notify(session, `${session.wearerName} ended this link. You are unpaired and can stop sharing your live location.`);
+    notify(session, messages.wearerEndedLink(session.wearerName));
     wearerUnpairs(session);
     return c.json({ ok: true });
   });
 
   app.post("/api/session/rotate", wearer, (c) => {
     const session = c.get("session");
-    notify(session, `${session.wearerName} made a new link. You are unpaired and can stop sharing your live location.`);
+    notify(session, messages.wearerMadeNewLink(session.wearerName));
     const code = rotateCode(session);
     return c.json({ code, link: friendLink(code) });
   });
 
   app.delete("/api/session", wearer, (c) => {
     const session = c.get("session");
-    notify(session, `${session.wearerName} stopped using Wya. You are unpaired and can stop sharing your live location.`);
+    notify(session, messages.wearerStoppedUsingWya(session.wearerName));
     deleteSession(session);
     return c.json({ ok: true });
   });
